@@ -16,6 +16,12 @@ export const WORKSPACE_SUBDIRS = {
 
 export type ExistingStrategy = 'cover_only' | 'overwrite' | 'skip';
 
+/** M4 批量流程：仅本地 / 全套（体检 → 补搜 → 复核 → 生成）/ 信任元数据（有号按号搜，无号按书名+作者搜，直接生成） */
+export type FlowMode = 'local' | 'full' | 'trust';
+export const FLOW_MODES: FlowMode[] = ['full', 'local', 'trust'];
+export type DirMapping = 'flat' | 'mirror' | 'koodo_shelf' | 'ask';
+export const DIR_MAPPINGS: DirMapping[] = ['flat', 'mirror', 'koodo_shelf', 'ask'];
+
 export const ENRICH_FIELDS = [
 	'authors', 'translators', 'publisher', 'year', 'original_title',
 	'series', 'author_bio', 'description', 'rating', 'cover',
@@ -76,6 +82,16 @@ export interface BookMetaSettings {
 	enrichFields: Record<EnrichField, boolean>;
 	enrichFillOnlyEmpty: boolean;
 	enrichOverwriteFields: string[];
+	/** M4：任务面板默认流程 */
+	flow: FlowMode;
+	/** M4：卡片目录映射 */
+	dirMapping: DirMapping;
+	/** M4：定时自动导入（只跑「信任元数据 + 无 ISBN 按书名搜」流程） */
+	autoImportEnabled: boolean;
+	/** 自动导入间隔天数（每天=1 / 3 / 7 / 30 / 自定义） */
+	autoImportDays: number;
+	/** 上次自动导入时间（ISO 8601）；空 = 还没跑过 */
+	lastAutoRun: string;
 }
 
 export const DEFAULT_SETTINGS: BookMetaSettings = {
@@ -98,6 +114,11 @@ export const DEFAULT_SETTINGS: BookMetaSettings = {
 	enrichFields: { ...DEFAULT_ENRICH_FIELDS },
 	enrichFillOnlyEmpty: true,
 	enrichOverwriteFields: [...DEFAULT_ENRICH_OVERWRITE],
+	flow: 'full',
+	dirMapping: 'flat',
+	autoImportEnabled: false,
+	autoImportDays: 7,
+	lastAutoRun: '',
 };
 
 export function stripQuotes(input: unknown): string {
@@ -207,6 +228,12 @@ export function normalizeSettings(raw: any): BookMetaSettings {
 		r.enrichOverwriteFields !== undefined
 			? splitCsv(r.enrichOverwriteFields)
 			: [...DEFAULT_ENRICH_OVERWRITE];
+	const flow: FlowMode = FLOW_MODES.includes(r.flow) ? (r.flow as FlowMode) : DEFAULT_SETTINGS.flow;
+	const dirMapping: DirMapping = DIR_MAPPINGS.includes(r.dirMapping)
+		? (r.dirMapping as DirMapping)
+		: DEFAULT_SETTINGS.dirMapping;
+	const daysRaw = Math.floor(Number(r.autoImportDays));
+	const autoImportDays = Number.isFinite(daysRaw) && daysRaw >= 1 ? Math.min(daysRaw, 365) : DEFAULT_SETTINGS.autoImportDays;
 	return {
 		language: lang,
 		calibrePath: stripQuotes(r.calibrePath),
@@ -227,5 +254,10 @@ export function normalizeSettings(raw: any): BookMetaSettings {
 		enrichFields: ef,
 		enrichFillOnlyEmpty: r.enrichFillOnlyEmpty === undefined ? true : !!r.enrichFillOnlyEmpty,
 		enrichOverwriteFields: overwrite,
+		flow,
+		dirMapping,
+		autoImportEnabled: r.autoImportEnabled === undefined ? false : !!r.autoImportEnabled,
+		autoImportDays,
+		lastAutoRun: typeof r.lastAutoRun === 'string' ? r.lastAutoRun : '',
 	};
 }

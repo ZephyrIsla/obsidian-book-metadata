@@ -119,7 +119,7 @@ export const en = {
 	// ------------------------------------------------------------ settings: about
 	'settings.about.heading': 'About',
 	'settings.about.text':
-		'Book Metadata {version} (M0). Reads ebook metadata through Calibre, builds detail notes, and keeps every output timestamped and traceable. Calibre is the only external dependency.',
+		'Book Metadata {version}. Reads ebook metadata through Calibre, audits ISBNs, enriches online and builds detail notes; every output is timestamped and traceable. Calibre is the only external dependency.',
 
 	// ------------------------------------------------------------ download modal
 	'download.title': 'Download Calibre installer',
@@ -162,10 +162,10 @@ export const en = {
 	'notice.audit.done':
 		'Audit done: {files} files, {withIsbn} with ISBN. Written to isbn_map {written}, already in map {inMap}, map wins {mapFix}; suspect {suspect}, sets {sets}, disabled untouched {disabled}. The list has been opened.',
 	// ------------------------------------------------------------ M2b: search panel (online)
-	'cmd.openSearchPanel': 'Open ISBN search panel',
-	'search.title': 'ISBN search',
+	'cmd.openSearchPanel': 'Open task panel',
+	'search.title': 'Task panel',
 	'search.desc':
-		'Audit (offline) writes valid metadata ISBNs into isbn_map; Search (online) only looks at books in scope that are still missing from isbn_map, writes results back and produces a comparison table.',
+		'Pick a flow and a scope, then run from audit to generation in one go. The full flow pauses after search so you can review the comparison table.',
 	'search.scope.name': 'Scope',
 	'search.scope.all': 'Whole library',
 	'search.scope.folder': 'Folder',
@@ -293,6 +293,118 @@ export const en = {
 	'generate.logEmpty': '(log will appear here)',
 	'generate.failed': 'Generation failed: {msg}',
 	'generate.busy': 'A generation task is already running.',
+
+	// ------------------------------------------------------------ M4: batch workflow / task panel
+	'cmd.runTrustFlow': 'Run trust-metadata flow (trust ISBN → title search for missing → generate)',
+	'notice.auto.running': 'Running auto import (trust-metadata flow)…',
+	'notice.auto.done':
+		'Auto import done: new {new}, rewritten {rewrite}, cover added {cover}, skipped {skipped}, failed {failed}. Report: {report}',
+	'notice.auto.donePlain': 'Auto import done.',
+	'notice.auto.failed': 'Auto import failed: {msg}',
+
+	'settings.workflow.heading': 'Batch workflow',
+	'settings.workflow.flow.name': 'Default flow',
+	'settings.workflow.flow.desc': 'Initial choice in the task panel; the panel can still change it per run.',
+	'settings.workflow.flow.full': 'Full flow (audit → search → review → generate)',
+	'settings.workflow.flow.full.hint':
+		'Audit ISBNs offline → search Douban for pending books → pause so you can review the comparison table → generate cards.',
+	'settings.workflow.flow.local': 'Local metadata only (offline)',
+	'settings.workflow.flow.local.hint': 'No audit, no search, no online enrichment; generate from local metadata only.',
+	'settings.workflow.flow.trust': 'Trust metadata (ISBN if present; title + author search when missing)',
+	'settings.workflow.flow.trust.hint':
+		'Metadata ISBNs go straight into isbn_map without checksum checks; books without one are searched by title + author; then cards are generated directly. Scheduled auto import also uses this flow.',
+	'settings.workflow.dirmap.name': 'Folder mapping',
+	'settings.workflow.dirmap.desc': 'How generated cards are placed under the output folder.',
+	'settings.workflow.dirmap.flat': 'Flat (one folder)',
+	'settings.workflow.dirmap.flat.hint': 'All cards directly under the output folder.',
+	'settings.workflow.dirmap.mirror': 'Mirror library folders',
+	'settings.workflow.dirmap.mirror.hint':
+		'Recreate each library folder structure under the output folder and put cards there.',
+	'settings.workflow.dirmap.koodo_shelf': 'Follow Koodo shelves',
+	'settings.workflow.dirmap.koodo_shelf.hint':
+		'One subfolder per Koodo shelf (first shelf of the book); unmatched books go to the output folder root.',
+	'settings.workflow.dirmap.ask': 'Ask every time',
+	'settings.workflow.dirmap.ask.hint':
+		'Ask which mapping to use each time a run starts in the panel. Scheduled auto import falls back to flat.',
+
+	'settings.auto.heading': 'Scheduled auto import',
+	'settings.auto.enabled.name': 'Enable scheduled auto import',
+	'settings.auto.enabled.desc':
+		'Runs the trust-metadata flow in the background (metadata ISBN first; title + author search when missing; then generate). Cards follow the folder mapping above.',
+	'settings.auto.days.name': 'Interval',
+	'settings.auto.days.desc': 'Only the trust-metadata flow runs on schedule.',
+	'settings.auto.days.1': 'Every day',
+	'settings.auto.days.3': 'Every 3 days',
+	'settings.auto.days.7': 'Every 7 days',
+	'settings.auto.days.30': 'Every 30 days',
+	'settings.auto.days.custom': 'Custom',
+	'settings.auto.custom.ph': 'Days',
+	'settings.auto.last': 'Last auto run: {time}',
+	'settings.auto.never': 'Last auto run: never',
+	'settings.auto.runNow': 'Run once now (trust-metadata flow)',
+
+	'task.title': 'Task panel',
+	'task.flow.name': 'Flow',
+	'task.flow.full': 'Full flow (audit → review → search → generate)',
+	'task.flow.local': 'Local metadata only (offline)',
+	'task.flow.trust': 'Trust metadata (ISBN first; title + author when missing)',
+	'task.flow.full.hint': 'Audit offline → search online → pause for review → generate.',
+	'task.flow.local.hint': 'No audit, no search, no online enrichment.',
+	'task.flow.trust.hint':
+		'Metadata ISBNs are trusted as-is; books without one are searched by title + author; then generate directly.',
+	'task.dirmap.name': 'Folder mapping',
+	'task.dirmap.flat': 'Flat (output folder)',
+	'task.dirmap.mirror': 'Mirror library folders',
+	'task.dirmap.koodo_shelf': 'Follow Koodo shelves',
+	'task.dirmap.ask': 'Ask every time',
+	'task.btn.start': 'Start',
+	'task.btn.resume': 'Continue to generate',
+	'task.btn.stop': 'Stop',
+	'task.btn.minimize': 'Minimize',
+	'task.btn.expand': 'Expand',
+	'task.btn.openLog': 'Open task log',
+	'task.btn.openTable': 'Open comparison table',
+	'task.btn.openReport': 'Open report',
+	'task.btn.auditOnly': 'Audit only (offline)',
+	'task.btn.searchOnly': 'Search only (online)',
+	'task.phase.idle': 'Idle',
+	'task.phase.audit': 'Auditing',
+	'task.phase.search': 'Searching',
+	'task.phase.review': 'Waiting for review',
+	'task.phase.generate': 'Generating',
+	'task.phase.done': 'Done',
+	'task.phase.cancelled': 'Stopped',
+	'task.phase.error': 'Error',
+	'task.progress.overall': '{phase} · {pct}%',
+	'task.progress.current': '{current}/{total} · {name}',
+	'task.status.review':
+		'Search finished and the comparison table is ready. Review it, then click Continue to generate; Stop cancels this run.',
+	'task.status.reviewBlocked':
+		'Douban rejected the search requests, so this round stopped early. Click Continue to generate (confirmed ISBNs are still used), or Stop to cancel.',
+	'task.status.auto': '(scheduled auto import)',
+	'task.log.title': 'Task log',
+	'task.log.empty': '(not run yet)',
+	'task.log.auto': 'Triggered by scheduled auto import',
+	'task.log.start': 'Flow: {flow}; folder mapping: {dir}; scope: {scope}',
+	'task.log.stopping': 'Stopping…',
+	'task.log.review': 'Search finished. Waiting for review: click Continue to generate, or Stop to cancel.',
+	'task.log.resume': 'Review done, generating…',
+	'task.log.cancelled': 'Task stopped (cards already written are kept).',
+	'task.log.error': 'Task failed: {msg}',
+	'task.log.done': 'Task finished.',
+	'task.log.auditDone':
+		'Audit done: {files} files, {withIsbn} with ISBN; written to map {written}, already in map {inMap}, suspect {suspect}, placeholders {placeholders}.',
+	'task.log.searchDone': 'Search done: {done} books (high {high}, mid {mid}, low {low}, not found {none}).',
+	'task.log.generateDone':
+		'Generation done: {total} books; new {new}, rewritten {rewrite}, cover added {cover}, skipped {skipped}, failed {failed}.',
+	'task.head.audit': 'Audit only (offline)',
+	'task.head.search': 'Search only (online)',
+	'task.head.local': 'Local metadata generation',
+	'task.head.full': 'Full flow',
+	'task.head.trust': 'Trust-metadata flow',
+	'dirmapAsk.title': 'Choose folder mapping',
+	'dirmapAsk.desc': 'Where should the cards of this run go?',
+	'dirmapAsk.cancel': 'Cancel',
 } as const;
 
 export type MessageKey = keyof typeof en;

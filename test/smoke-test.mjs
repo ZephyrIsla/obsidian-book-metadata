@@ -212,6 +212,63 @@ async function main() {
 	const emptySearch = await plugin.searchIsbn({ scope: 'all', lang: 'all', redo: false, limit: 0 });
 	ok(emptySearch.ok === true && emptySearch.summary.todo === 0, 'searchIsbn with empty library returns todo 0 (no network needed)');
 
+	// 6c. M4: workflow settings, dir mapping config, trust audit config, auto import timer logic
+	ok(plugin.settings.flow === 'full' && plugin.settings.dirMapping === 'flat', 'M4 defaults: flow=full, dirMapping=flat');
+	ok(plugin.settings.autoImportEnabled === false && plugin.settings.autoImportDays === 7 && plugin.settings.lastAutoRun === '', 'M4 defaults: auto import off / 7 days / never run');
+	ok(genCfg.dir_mapping === 'flat', 'engine config dir_mapping default flat');
+	const cfgMirror = plugin.buildEngineConfig('overwrite', 0, { dirMapping: 'mirror' });
+	ok(cfgMirror.dir_mapping === 'mirror', 'engine config dir_mapping mirror');
+	const cfgShelf = plugin.buildEngineConfig('overwrite', 0, { dirMapping: 'koodo_shelf' });
+	ok(cfgShelf.dir_mapping === 'koodo_shelf', 'engine config dir_mapping koodo_shelf');
+	const cfgAsk = plugin.buildEngineConfig('overwrite', 0, { dirMapping: 'ask' });
+	ok(cfgAsk.dir_mapping === 'flat', 'engine config dir_mapping ask falls back to flat');
+	const cfgLocal = plugin.buildEngineConfig('overwrite', 0, { enrichEnabled: false });
+	ok(cfgLocal.enrich && cfgLocal.enrich.enabled === false, 'engine config enrichEnabled=false for local flow');
+	ok(genCfg.enrich && genCfg.enrich.enabled === true, 'engine config enrich follows settings by default');
+
+	// TaskRunner starts idle and subscribes/emits
+	ok(plugin.taskRunner && plugin.taskRunner.state.phase === 'idle' && plugin.taskRunner.state.running === false, 'task runner starts idle');
+	let seenStates = 0;
+	const unsub = plugin.taskRunner.subscribe(() => seenStates++);
+	ok(typeof unsub === 'function', 'task runner subscribe returns unsubscribe');
+	unsub();
+
+	// trust audit passes audit.trust_meta into the kernel config (intercept bridge.call, no real run)
+	let capturedCfg = null;
+	const realCall = plugin.bridge.call.bind(plugin.bridge);
+	plugin.bridge.call = async (args, opts) => {
+		const idx = args.indexOf('--config');
+		if (idx >= 0) capturedCfg = JSON.parse(fs.readFileSync(args[idx + 1], 'utf8'));
+		return { ok: true, summary: { files: 0, with_isbn: 0, no_isbn: 0, failed: 0, written: 0, in_map: 0, map_fix: 0, suspect: 0, bad_fmt: 0, bad_group: 0, sets: 0, disabled: 0 }, list_md: '', list_txt: '', latest: '' };
+	};
+	await plugin.auditIsbn({ trustMeta: true });
+	plugin.bridge.call = realCall;
+	ok(capturedCfg && capturedCfg.audit && capturedCfg.audit.trust_meta === true, 'auditIsbn({trustMeta:true}) sets audit.trust_meta in config');
+	capturedCfg = null;
+	plugin.bridge.call = async (args, opts) => {
+		const idx = args.indexOf('--config');
+		if (idx >= 0) capturedCfg = JSON.parse(fs.readFileSync(args[idx + 1], 'utf8'));
+		return { ok: true, summary: { files: 0, with_isbn: 0, no_isbn: 0, failed: 0, written: 0, in_map: 0, map_fix: 0, suspect: 0, bad_fmt: 0, bad_group: 0, sets: 0, disabled: 0 }, list_md: '', list_txt: '', latest: '' };
+	};
+	await plugin.auditIsbn();
+	plugin.bridge.call = realCall;
+	ok(capturedCfg && !capturedCfg.audit, 'auditIsbn() without trustMeta leaves audit config empty');
+
+	// auto import due logic
+	plugin.settings.autoImportEnabled = false;
+	ok(plugin.autoImportDue() === false, 'autoImportDue false when disabled');
+	plugin.settings.autoImportEnabled = true;
+	plugin.settings.autoImportDays = 3;
+	plugin.settings.lastAutoRun = '';
+	ok(plugin.autoImportDue() === true, 'autoImportDue true when never run');
+	const now = Date.now();
+	plugin.settings.lastAutoRun = new Date(now - 2 * 86400 * 1000).toISOString();
+	ok(plugin.autoImportDue(now) === false, 'autoImportDue false before interval elapsed');
+	plugin.settings.lastAutoRun = new Date(now - 4 * 86400 * 1000).toISOString();
+	ok(plugin.autoImportDue(now) === true, 'autoImportDue true after interval elapsed');
+	plugin.settings.autoImportEnabled = false;
+	plugin.settings.lastAutoRun = '';
+
 	// 7. custom template path resolution
 	plugin.settings.templatePath = 'custom/tpl.md';
 	await plugin.saveSettings();

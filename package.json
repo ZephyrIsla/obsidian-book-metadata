@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-book-metadata",
-	"version": "0.6.0",
+	"version": "0.7.0",
 	"description": "Obsidian plugin: build book detail notes from your ebook library, using Calibre as the only external runtime.",
 	"main": "main.js",
 	"scripts": {

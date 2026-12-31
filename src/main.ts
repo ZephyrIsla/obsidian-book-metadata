@@ -13,10 +13,12 @@ import {
 import { LocalGenerateModal } from './generate-modal';
 import { normalizeKoodoDir } from './koodo';
 import { SearchPanelView, VIEW_TYPE_BM_SEARCH } from './search-view';
+import { TaskRunner } from './task-runner';
 import { resolveLocale, translate, type Locale, type MessageKey } from './i18n';
 import {
 	BookMetaSettings,
 	DEFAULT_FILENAME_TEMPLATE,
+	DirMapping,
 	ExistingStrategy,
 	normalizeSettings,
 	normalizeVaultRelative,
@@ -74,6 +76,10 @@ export interface GenerateOptions {
 	strategy?: ExistingStrategy;
 	/** 0 / 不传 = 全部 */
 	limit?: number;
+	/** M4：本次运行的目录映射（不传用设置；ask 视为 flat） */
+	dirMapping?: DirMapping;
+	/** M4：本次是否联网补全（不传用设置；仅本地流程传 false） */
+	enrichEnabled?: boolean;
 	signal?: AbortSignal;
 	onLog?: (line: KernelLogLine) => void;
 	onProgress?: (line: KernelProgressLine) => void;
@@ -92,6 +98,7 @@ export interface AuditSummary {
 	bad_group: number;
 	sets: number;
 	disabled: number;
+	placeholders?: number;
 }
 
 export interface AuditResult {
@@ -104,6 +111,8 @@ export interface AuditResult {
 }
 
 export interface AuditOptions {
+	/** M4：信任元数据模式（元数据有 ISBN 就写入 map，不做校验位/书号区检查） */
+	trustMeta?: boolean;
 	signal?: AbortSignal;
 	onLog?: (line: KernelLogLine) => void;
 	onProgress?: (line: KernelProgressLine) => void;
@@ -139,13 +148,20 @@ export interface SearchOptions {
 	onProgress?: (line: KernelProgressLine) => void;
 }
 
+/** 目录映射解析：ask（每次选择）不能直接交给引擎，退回 flat（平铺） */
+export function resolveDirMapping(m: DirMapping | string | undefined): 'flat' | 'mirror' | 'koodo_shelf' {
+	return m === 'mirror' || m === 'koodo_shelf' ? m : 'flat';
+}
+
 export default class BookMetadataPlugin extends Plugin {
 	settings!: BookMetaSettings;
 	bridge!: BookMetaBridge;
+	taskRunner!: TaskRunner;
 	locale: Locale = 'en';
 	private vaultPath = '';
 	private commandRefs: Array<{ cmd: any; key: MessageKey }> = [];
 	private generating = false;
+	private autoTimer: any = null;
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -157,6 +173,7 @@ export default class BookMetadataPlugin extends Plugin {
 			{ pluginDir: this.getPluginDir(this.vaultPath), vaultPath: this.vaultPath },
 			() => this.settings.calibrePath
 		);
+		this.taskRunner = new TaskRunner(this);
 
 		this.addSettingTab(new BookMetadataSettingTab(this.app, this));
 
@@ -194,9 +211,22 @@ export default class BookMetadataPlugin extends Plugin {
 		this.registerCommand('open-search-panel', 'cmd.openSearchPanel', () => {
 			void this.openSearchPanel();
 		});
+		this.registerCommand('run-trust-flow', 'cmd.runTrustFlow', () => {
+			void this.runTrustFlowCommand();
+		});
+		this.setupAutoImport();
 	}
 
-	onunload(): void {}
+	onunload(): void {
+		if (this.autoTimer) {
+			try {
+				clearInterval(this.autoTimer);
+			} catch (e) {
+				// ignore
+			}
+			this.autoTimer = null;
+		}
+	}
 
 	private registerCommand(id: string, key: MessageKey, callback: () => void): void {
 		const cmd = this.addCommand({ id, name: this.t(key), callback });
@@ -320,9 +350,15 @@ export default class BookMetadataPlugin extends Plugin {
 	}
 
 	/** 给 Python 内核的本地生成配置（路径全部是绝对路径） */
-	buildEngineConfig(strategy: ExistingStrategy, limit: number): Record<string, unknown> {
+	buildEngineConfig(
+		strategy: ExistingStrategy,
+		limit: number,
+		extra?: { dirMapping?: DirMapping; enrichEnabled?: boolean }
+	): Record<string, unknown> {
 		const paths = this.workspacePaths();
 		const tpl = paths.templateExists ? paths.templateFile : paths.defaultTemplate;
+		const dm = resolveDirMapping(extra?.dirMapping ?? this.settings.dirMapping);
+		const enrichOn = extra?.enrichEnabled !== undefined ? extra.enrichEnabled : this.settings.enrichEnabled;
 		return {
 			vault: this.vaultPath,
 			workspace: paths.root,
@@ -339,6 +375,7 @@ export default class BookMetadataPlugin extends Plugin {
 			cache_dir: paths.cacheFile,
 			koodo_dir: normalizeKoodoDir(this.settings.koodoDir),
 			strategy,
+			dir_mapping: dm,
 			backup_before_overwrite: this.settings.backupBeforeOverwrite,
 			recursive: this.settings.recursive,
 			include_ext: ['.epub', '.pdf', '.azw3', '.mobi'],
@@ -351,7 +388,7 @@ export default class BookMetadataPlugin extends Plugin {
 			cover: { width: 1200, quality: 82, format: 'jpeg', embed_size: '480' },
 			pdf: { isbn_scan_pages: 3 },
 			enrich: {
-				enabled: this.settings.enrichEnabled,
+				enabled: enrichOn,
 				fields: { ...this.settings.enrichFields },
 				fill_only_empty: this.settings.enrichFillOnlyEmpty,
 				overwrite_fields: [...this.settings.enrichOverwriteFields],
@@ -371,7 +408,10 @@ export default class BookMetadataPlugin extends Plugin {
 		if (this.generating) throw new BridgeError('bridge', this.t('generate.busy'));
 		this.generating = true;
 		const strategy = opts.strategy || this.settings.existingStrategy;
-		const cfg = this.buildEngineConfig(strategy, opts.limit ?? 0);
+		const cfg = this.buildEngineConfig(strategy, opts.limit ?? 0, {
+			dirMapping: opts.dirMapping,
+			enrichEnabled: opts.enrichEnabled,
+		});
 		const cfgPath = path.join(
 			os.tmpdir(),
 			`book-meta-run-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.json`
@@ -450,6 +490,7 @@ export default class BookMetadataPlugin extends Plugin {
 		if (this.generating) throw new BridgeError('bridge', this.t('notice.audit.busy'));
 		this.generating = true;
 		const cfg = this.buildEngineConfig(this.settings.existingStrategy, 0);
+		if (opts.trustMeta) cfg.audit = { trust_meta: true };
 		const cfgPath = path.join(
 			os.tmpdir(),
 			`book-meta-audit-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.json`
@@ -595,6 +636,118 @@ export default class BookMetadataPlugin extends Plugin {
 			// ignore
 		}
 		return '';
+	}
+
+	/** 打开一个文件：库内用 Obsidian 打开，库外用系统默认程序；都没有就弹路径 */
+	async openAbsPath(abs: string): Promise<void> {
+		if (!abs) return;
+		const rel = this.vaultRelPath(abs);
+		const ws: any = this.app.workspace as any;
+		if (rel && ws && typeof ws.openLinkText === 'function') {
+			try {
+				await ws.openLinkText(rel, '', true);
+				return;
+			} catch (e) {
+				// fall through
+			}
+		}
+		try {
+			const electron = require('electron');
+			if (electron && electron.shell && typeof electron.shell.openPath === 'function') {
+				const err = await electron.shell.openPath(abs);
+				if (!err) return;
+			}
+		} catch (e) {
+			// ignore
+		}
+		new Notice(abs, 10000);
+	}
+
+	// ------------------------------------------------------------ 定时自动导入（M4）
+
+	/** 定时检查：只跑「信任元数据 + 无 ISBN 按书名搜」流程（trust） */
+	setupAutoImport(): void {
+		if (typeof window === 'undefined' || typeof (window as any).setInterval !== 'function') return;
+		if (this.autoTimer) {
+			try {
+				clearInterval(this.autoTimer);
+			} catch (e) {
+				// ignore
+			}
+		}
+		this.autoTimer = (window as any).setInterval(() => void this.checkAutoImport(), 5 * 60 * 1000);
+		(window as any).setTimeout(() => void this.checkAutoImport(), 20 * 1000);
+	}
+
+	/** 是否到了该自动导入的时间（开关开着、没有任务在跑、距上次 >= 间隔天数） */
+	autoImportDue(now: number = Date.now()): boolean {
+		if (!this.settings.autoImportEnabled) return false;
+		if (this.taskRunner && this.taskRunner.state.running) return false;
+		const last = Date.parse(this.settings.lastAutoRun || '');
+		const days = Math.max(1, Math.floor(this.settings.autoImportDays || 7));
+		if (!Number.isFinite(last)) return true;
+		return now - last >= days * 86400 * 1000;
+	}
+
+	async checkAutoImport(): Promise<void> {
+		if (!this.autoImportDue()) return;
+		await this.runAutoImport(true);
+	}
+
+	/**
+	 * 跑一次自动导入（信任模式流程：体检信任元数据 → 无 ISBN 按书名+作者搜 → 生成）。
+	 * 定时器触发时传 fromTimer=true（不弹「运行中」卡片）；结束后更新 lastAutoRun。
+	 */
+	async runAutoImport(fromTimer = false): Promise<void> {
+		if (this.taskRunner.state.running || this.generating) {
+			if (!fromTimer) new Notice(this.t('notice.search.busy'), 5000);
+			return;
+		}
+		const notice = fromTimer ? null : new Notice(this.t('notice.auto.running'), 0);
+		try {
+			await this.taskRunner.start({
+				flow: 'trust',
+				dirMapping: resolveDirMapping(this.settings.dirMapping),
+				scope: 'all',
+				scopeValue: '',
+				lang: 'zh',
+				redo: false,
+				fallback: true,
+				trustMeta: false,
+				auto: true,
+			});
+			const st = this.taskRunner.state;
+			if (st.phase === 'done') {
+				const s = st.summary;
+				const msg = s
+					? this.t('notice.auto.done', {
+							new: s.new,
+							rewrite: s.rewrite,
+							cover: s.cover_added,
+							skipped: s.skipped,
+							failed: s.failed,
+							report: s.report || '—',
+						})
+					: this.t('notice.auto.donePlain');
+				new Notice(msg, 15000);
+			} else if (st.phase === 'error') {
+				new Notice(this.t('notice.auto.failed', { msg: st.error || '' }), 15000);
+			}
+		} catch (e) {
+			new Notice(this.describeError(e), 15000);
+		} finally {
+			notice?.hide();
+			this.settings.lastAutoRun = new Date().toISOString();
+			try {
+				await this.saveSettings();
+			} catch (e) {
+				// ignore
+			}
+		}
+	}
+
+	private async runTrustFlowCommand(): Promise<void> {
+		await this.runAutoImport(false);
 	}
 
 	/** 环境自检：Calibre → 释放 Python 内核 → hello 命令 → 插件文件夹 */

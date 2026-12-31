@@ -94,6 +94,7 @@ ENGINE_DEFAULTS: dict = {
     "exclude_dirs": ["@eaDir", ".obsidian", ".trash", "temp"],
     "filename_template": "{title}({author})",
     "folder_template": "",
+    "dir_mapping": "flat",               # flat（平铺）/ mirror（移植书库目录结构）/ koodo_shelf（跟随 Koodo 书架）
     "keep_bilingual_title": True,
     "author_from_filename": True,
     "preserve_fields": ["book_begin", "book_end"],
@@ -190,6 +191,48 @@ def collect(cfg: dict) -> list[Path]:
         except OSError as exc:
             log(f"[!] 扫描书库目录失败：{base}（{exc}）", level="warn")
     return sorted(set(out), key=lambda p: str(p).lower())
+
+
+def subdir_for(path: Path, cfg: dict, shelves=None) -> str:
+    """目录映射（M4）：返回卡片相对 out_dir 的子目录（空 = 平铺在 out_dir）。
+
+    * flat       平铺（默认）
+    * mirror     移植书库已有文件夹结构：取书相对所属书库根的父目录
+    * koodo_shelf 跟随 Koodo 书架：取该书第一个书架名做一级文件夹
+    """
+    mode = str(cfg.get("dir_mapping") or "flat").lower()
+    if mode == "mirror":
+        vault = Path(cfg.get("vault") or ".")
+        try:
+            fpath = path.resolve()
+        except OSError:
+            return ""
+        best = ""
+        best_root = -1
+        for raw in cfg.get("library_dirs") or []:
+            base = Path(raw)
+            if not base.is_absolute():
+                base = vault / raw
+            try:
+                root = base.resolve()
+                rel = fpath.relative_to(root)
+            except Exception:  # noqa: BLE001
+                continue
+            # 多个书库根嵌套时，取最具体的那个（最深/最长的根）
+            rlen = len(str(root))
+            if rlen <= best_root:
+                continue
+            best_root = rlen
+            parent = rel.parent
+            best = "" if str(parent) in ("", ".") else parent.as_posix()
+        return best
+    if mode == "koodo_shelf":
+        for s in (shelves or []):
+            name = str(s or "").strip()
+            if name:
+                return safe_name(name, 60)
+        return ""
+    return ""
 
 
 # ---------------------------------------------------------------------------
@@ -696,6 +739,10 @@ def run_generate(raw_cfg: dict) -> dict:
     log(f"输出：{out_dir}    封面：{covers_dir}")
     log(f"模板：{tpl_path}")
     log(f"策略：{strategy}    待处理：{total} 本" + (f"（源共 {total_all} 本，limit={limit}）" if limit else ""))
+    dir_mode = str(cfg.get("dir_mapping") or "flat").lower()
+    dir_label = {"flat": "平铺", "mirror": "移植书库目录结构", "koodo_shelf": "跟随 Koodo 书架"}.get(
+        dir_mode, dir_mode)
+    log(f"目录映射：{dir_label}")
     log("=" * 60)
 
     if total == 0:
@@ -782,10 +829,12 @@ def run_generate(raw_cfg: dict) -> dict:
                 book.notes.append("ISBN 取自 isbn_map")
 
             # Koodo Reader 数据：bookshelves / status / reading_progress / koodo
+            shelves: list = []
             if kctx and kctx.available:
                 kinfo = kctx.lookup(book, path, cfg, pats)
                 if kinfo:
-                    book.bookshelves = kinfo.get("shelves") or []
+                    shelves = list(kinfo.get("shelves") or [])
+                    book.bookshelves = shelves
                     book.koodo_status = kinfo.get("status") or ""
                     book.reading_progress = kinfo.get("progress_text") or ""
                     book.koodo_url = kinfo.get("url") or ""
@@ -849,7 +898,8 @@ def run_generate(raw_cfg: dict) -> dict:
                     cover_path.write_bytes(book.cover)
 
             emb = embed_size_for(cover_path, str((cfg.get("cover") or {}).get("embed_size") or ""))
-            target = note if (note and note.exists()) else note_target(cfg, book, pats)
+            subdir = subdir_for(path, cfg, shelves)
+            target = note if (note and note.exists()) else note_target(cfg, book, pats, subdir)
             if not (note and note.exists()):
                 n = 2
                 while target.exists() and norm_key(fm_field(read_note(target), "title")) != norm_key(book.title):
@@ -870,7 +920,7 @@ def run_generate(raw_cfg: dict) -> dict:
                         text = keep_old_when_empty(text, old_text)
                     if cfg.get("overwrite_preserve_body", True):
                         text = append_old_body(text, old_text)
-                    desired = note_target(cfg, book, pats)
+                    desired = note_target(cfg, book, pats, subdir)
                     if desired.resolve() != note.resolve():
                         n = 2
                         final = desired

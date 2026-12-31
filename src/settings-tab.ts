@@ -9,8 +9,12 @@ import { detectKoodoDir, koodoDirLooksValid, normalizeKoodoDir } from './koodo';
 import type { LanguageSetting, MessageKey } from './i18n';
 import {
 	DEFAULT_FILENAME_TEMPLATE,
+	DIR_MAPPINGS,
+	DirMapping,
 	ENRICH_FIELDS,
 	ExistingStrategy,
+	FLOW_MODES,
+	FlowMode,
 	normalizeVaultRelative,
 	splitCsv,
 	splitLines,
@@ -528,6 +532,119 @@ export class BookMetadataSettingTab extends PluginSettingTab {
 					await plugin.saveSettings();
 				});
 			});
+
+		// ------------------------------------------------------------ 批量工作流（M4）
+		new Setting(containerEl).setName(t('settings.workflow.heading')).setHeading();
+		const flowHintEl = containerEl.createDiv({ cls: 'bm-hint' });
+		new Setting(containerEl)
+			.setName(t('settings.workflow.flow.name'))
+			.setDesc(t('settings.workflow.flow.desc'))
+			.addDropdown((dd) => {
+				for (const f of FLOW_MODES) dd.addOption(f, t(('settings.workflow.flow.' + f) as MessageKey));
+				dd.setValue(s.flow);
+				dd.onChange(async (v) => {
+					s.flow = v as FlowMode;
+					await plugin.saveSettings();
+					flowHintEl.setText(t(('settings.workflow.flow.' + s.flow + '.hint') as MessageKey));
+				});
+			});
+		flowHintEl.setText(t(('settings.workflow.flow.' + s.flow + '.hint') as MessageKey));
+
+		const dirHintEl = containerEl.createDiv({ cls: 'bm-hint' });
+		new Setting(containerEl)
+			.setName(t('settings.workflow.dirmap.name'))
+			.setDesc(t('settings.workflow.dirmap.desc'))
+			.addDropdown((dd) => {
+				for (const d of DIR_MAPPINGS) dd.addOption(d, t(('settings.workflow.dirmap.' + d) as MessageKey));
+				dd.setValue(s.dirMapping);
+				dd.onChange(async (v) => {
+					s.dirMapping = v as DirMapping;
+					await plugin.saveSettings();
+					dirHintEl.setText(t(('settings.workflow.dirmap.' + s.dirMapping + '.hint') as MessageKey));
+				});
+			});
+		dirHintEl.setText(t(('settings.workflow.dirmap.' + s.dirMapping + '.hint') as MessageKey));
+		const workflowActions = containerEl.createDiv({ cls: 'bm-card-actions' });
+		new ButtonComponent(workflowActions)
+			.setButtonText(t('cmd.openSearchPanel'))
+			.onClick(() => void plugin.openSearchPanel());
+
+		// ------------------------------------------------------------ 定时自动导入（M4）
+		new Setting(containerEl).setName(t('settings.auto.heading')).setHeading();
+		new Setting(containerEl)
+			.setName(t('settings.auto.enabled.name'))
+			.setDesc(t('settings.auto.enabled.desc'))
+			.addToggle((tg) =>
+				tg.setValue(s.autoImportEnabled).onChange(async (v) => {
+					s.autoImportEnabled = v;
+					await plugin.saveSettings();
+				})
+			);
+
+		const PRESETS = [1, 3, 7, 30];
+		let customMode = !PRESETS.includes(s.autoImportDays);
+		let customDays = customMode ? s.autoImportDays : 7;
+		let daysText: TextComponent | null = null;
+		const syncDaysInput = (): void => {
+			if (!daysText) return;
+			daysText.inputEl.style.display = customMode ? '' : 'none';
+			if (customMode) daysText.setValue(String(customDays));
+		};
+		new Setting(containerEl)
+			.setName(t('settings.auto.days.name'))
+			.setDesc(t('settings.auto.days.desc'))
+			.addDropdown((dd) => {
+				for (const d of PRESETS) dd.addOption(String(d), t(('settings.auto.days.' + d) as MessageKey));
+				dd.addOption('custom', t('settings.auto.days.custom'));
+				dd.setValue(customMode ? 'custom' : String(s.autoImportDays));
+				dd.onChange(async (v) => {
+					customMode = v === 'custom';
+					s.autoImportDays = customMode ? customDays : parseInt(v, 10) || 7;
+					await plugin.saveSettings();
+					syncDaysInput();
+				});
+			})
+			.addText((text) => {
+				daysText = text;
+				text.inputEl.type = 'number';
+				text.inputEl.min = '1';
+				text.inputEl.addClass('bm-run-limit');
+				text.setPlaceholder(t('settings.auto.custom.ph'));
+				text.onChange(async (v) => {
+					const n = Math.floor(Number(v));
+					if (!Number.isFinite(n) || n < 1) return;
+					customDays = Math.min(n, 365);
+					if (customMode) {
+						s.autoImportDays = customDays;
+						await plugin.saveSettings();
+					}
+				});
+			});
+		syncDaysInput();
+
+		const autoStatusEl = containerEl.createDiv({ cls: 'bm-status' });
+		const autoActions = containerEl.createDiv({ cls: 'bm-card-actions' });
+		let runNowBtn: ButtonComponent | null = null;
+		const refreshAutoStatus = (): void => {
+			const ms = Date.parse(s.lastAutoRun || '');
+			if (Number.isFinite(ms)) {
+				autoStatusEl.setText(t('settings.auto.last', { time: new Date(ms).toLocaleString() }));
+			} else {
+				autoStatusEl.setText(t('settings.auto.never'));
+			}
+			runNowBtn?.setDisabled(!!plugin.taskRunner?.state.running);
+		};
+		runNowBtn = new ButtonComponent(autoActions)
+			.setButtonText(t('settings.auto.runNow'))
+			.setCta()
+			.onClick(() => {
+				void (async () => {
+					refreshAutoStatus();
+					await plugin.runAutoImport(false);
+					refreshAutoStatus();
+				})();
+			});
+		refreshAutoStatus();
 
 		// ------------------------------------------------------------ 关于
 		new Setting(containerEl).setName(t('settings.about.heading')).setHeading();

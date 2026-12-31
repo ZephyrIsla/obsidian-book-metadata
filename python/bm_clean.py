@@ -671,7 +671,12 @@ def display_title(book: "Book", cfg: dict, pats: list[re.Pattern]) -> str:
     return title
 
 
-def note_target(cfg: dict, book: "Book", pats: list) -> Path:
+def note_target(cfg: dict, book: "Book", pats: list, subdir: str = "") -> Path:
+    """卡片目标路径。
+
+    subdir 是相对 out_dir 的子目录（可多级，来自目录映射：移植书库目录结构 / 跟随
+    Koodo 书架）；为空时退回旧逻辑 folder_template（单级）。
+    """
     vault = Path(cfg["vault"])
     title = filename_title(book, cfg, pats)
     author = clean_author(book.author)
@@ -696,11 +701,15 @@ def note_target(cfg: dict, book: "Book", pats: list) -> Path:
     for k, v in values.items():
         name = name.replace("{" + k + "}", v or "")
     name = safe_name(tidy_name(name), int((cfg.get("clean") or {}).get("max_filename_len", 150) or 150))
+    out_dir = Path(cfg["out_dir"])
+    if subdir:
+        parts = [safe_name(p, 80) for p in str(subdir).replace("\\", "/").split("/") if p.strip()]
+        base = out_dir.joinpath(*parts) if parts else out_dir
+        return base / f"{name}.md"
     folder = cfg.get("folder_template") or ""
     for k, v in values.items():
         folder = folder.replace("{" + k + "}", v or "")
     folder = safe_name(folder) if folder.strip() else ""
-    out_dir = Path(cfg["out_dir"])
     base = out_dir / folder if folder else out_dir
     return base / f"{name}.md"
 

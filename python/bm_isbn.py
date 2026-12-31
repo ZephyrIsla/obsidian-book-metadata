@@ -266,6 +266,8 @@ def run_audit(raw_cfg: dict) -> dict:
     workspace = Path(cfg.get("workspace") or ".")
     lists_dir = Path(cfg.get("lists_dir") or (workspace / "lists"))
     map_path = cfg.get("isbn_map") or str(workspace / "isbn_map.json")
+    # M4 信任元数据模式：元数据里的 ISBN 不校验、直接写入 isbn_map（conf=元数据，use=true）
+    trust_meta = bool((cfg.get("audit") or {}).get("trust_meta"))
 
     files = collect(cfg)
     limit = int(cfg.get("limit") or 0)
@@ -290,7 +292,8 @@ def run_audit(raw_cfg: dict) -> dict:
     with_isbn = 0
     no_isbn = 0
 
-    log(f"体检 {total} 个文件（只看元数据里已有 ISBN 的）…")
+    log(f"体检 {total} 个文件（只看元数据里已有 ISBN 的）"
+        + ("；信任元数据：有号就写入 map，不做校验" if trust_meta else "") + "…")
     for i, path in enumerate(files, 1):
         progress(i, total, path.name)
         try:
@@ -335,11 +338,12 @@ def run_audit(raw_cfg: dict) -> dict:
             filled_shell = False
 
         reason = ""
-        if len(isbn) not in (10, 13) or not isbn_checksum_ok(isbn):
-            reason = "校验位/长度不对"
-        elif is_cn_book(book) and isbn_group(isbn) not in CN_GROUPS:
-            g13 = isbn13_of(isbn)
-            reason = f"中文书却用 {g13[:3]}-{isbn_group(isbn)} 书号"
+        if not trust_meta:
+            if len(isbn) not in (10, 13) or not isbn_checksum_ok(isbn):
+                reason = "校验位/长度不对"
+            elif is_cn_book(book) and isbn_group(isbn) not in CN_GROUPS:
+                g13 = isbn13_of(isbn)
+                reason = f"中文书却用 {g13[:3]}-{isbn_group(isbn)} 书号"
 
         if reason:
             parsed[-1]["reason"] = reason
@@ -352,9 +356,12 @@ def run_audit(raw_cfg: dict) -> dict:
                 bad_grp.append((path.name, title, isbn))
             continue
 
-        # 校验通过 → 写入 map
+        # 校验通过（或信任元数据）→ 写入 map
         entry = dict(rec) if isinstance(rec, dict) else {}
         entry.update(make_metadata_entry(isbn, filled_shell=filled_shell))
+        if trust_meta:
+            entry["source"] = "元数据"
+            entry["note"] = "信任元数据 ISBN（未校验，直接采用）" + ("；原为空壳条目" if filled_shell else "")
         if isinstance(rec, dict) and rec.get("manual") is False:
             entry["manual"] = False
         items[path.name] = entry
@@ -401,6 +408,9 @@ def run_audit(raw_cfg: dict) -> dict:
     latest.write_text("\n".join(suspect_names), encoding="utf-8")
 
     L: list[str] = [f"# 元数据 ISBN 体检（{stamp}）", ""]
+    if trust_meta:
+        L.append("> 模式：信任元数据 ISBN（不校验校验位/书号区，元数据有号就写入 isbn_map）。")
+        L.append("")
     L.append(f"扫了 {total} 个文件：{with_isbn} 本元数据带 ISBN，{no_isbn} 本没有"
              f"（不参与体检，留给补搜）" + (f"，解析失败 {len(failed)} 本" if failed else "") + "。")
     L.append("")
@@ -491,6 +501,7 @@ def run_audit(raw_cfg: dict) -> dict:
             "sets": len(sets),
             "disabled": len(disabled),
             "placeholders": len(placeholders),
+            "trust_meta": trust_meta,
         },
         "list_md": str(md),
         "list_txt": str(txt),

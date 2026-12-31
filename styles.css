@@ -120,3 +120,125 @@
 	gap: 8px;
 	margin-top: 12px;
 }
+
+/* ---------------------------------------------------------------- M4: task panel */
+
+.bm-task-panel .bm-task-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.bm-task-panel .bm-task-title {
+	margin: 0;
+}
+
+.bm-task-panel .bm-task-min-btn {
+	font-size: var(--font-ui-smaller);
+	padding: 2px 8px;
+	height: auto;
+}
+
+.bm-task-panel .bm-field {
+	margin-bottom: 8px;
+}
+
+.bm-task-panel .bm-field-label {
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	margin-bottom: 2px;
+}
+
+.bm-task-panel .bm-search-select,
+.bm-task-panel .bm-search-input {
+	width: 100%;
+}
+
+.bm-task-panel .bm-search-input {
+	margin-top: 4px;
+	resize: vertical;
+}
+
+.bm-task-panel .bm-check {
+	display: flex;
+	align-items: flex-start;
+	gap: 6px;
+	margin: 2px 0;
+	font-size: var(--font-ui-small);
+	line-height: 1.45;
+}
+
+.bm-task-panel .bm-task-mini {
+	display: none;
+	cursor: pointer;
+	padding: 8px 10px;
+	margin: 6px 0 8px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s, 4px);
+	background: var(--background-secondary);
+}
+
+.bm-task-panel.is-minimized .bm-task-mini {
+	display: block;
+}
+
+.bm-task-panel.is-minimized .bm-task-body,
+.bm-task-panel.is-minimized > .bm-hint {
+	display: none;
+}
+
+.bm-task-mini-text {
+	font-size: var(--font-ui-small);
+	color: var(--text-normal);
+	line-height: 1.5;
+	word-break: break-word;
+}
+
+.bm-task-panel.is-running .bm-task-mini-text {
+	color: var(--text-accent);
+}
+
+.bm-task-mini-bar {
+	height: 4px;
+	margin: 6px 0 0;
+}
+
+.bm-task-status {
+	font-weight: 500;
+	color: var(--text-normal);
+}
+
+.bm-task-current {
+	margin-top: -4px;
+	word-break: break-word;
+}
+
+.bm-task-current:empty {
+	display: none;
+}
+
+.bm-task-log {
+	max-height: 280px;
+	overflow-y: auto;
+	white-space: pre-wrap;
+}
+
+.bm-task-actions button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+/* ---------------------------------------------------------------- M4: dir mapping dialog */
+
+.bm-dirmap-modal .bm-dirmap-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin: 8px 0;
+}
+
+.bm-dirmap-modal .bm-dirmap-row .bm-hint {
+	margin: 0;
+	flex: 1;
+}

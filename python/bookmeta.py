@@ -35,7 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bm_proto import emit, log, progress, utf8_stdio  # noqa: E402
 
 KERNEL_NAME = "book-meta"
-KERNEL_VERSION = "0.5.0"
+KERNEL_VERSION = "0.7.0"
 
 
 def write_result(out_path: str, result: dict) -> None:
