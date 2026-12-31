@@ -11,6 +11,7 @@ import {
 	versionAtLeast,
 } from './bridge';
 import { LocalGenerateModal } from './generate-modal';
+import { normalizeKoodoDir } from './koodo';
 import { resolveLocale, translate, type Locale, type MessageKey } from './i18n';
 import {
 	BookMetaSettings,
@@ -250,7 +251,7 @@ export default class BookMetadataPlugin extends Plugin {
 			isbn_map: paths.isbnMapFile,
 			state: paths.stateFile,
 			reports_dir: paths.reportsDir,
-			koodo_dir: this.settings.koodoDir || '',
+			koodo_dir: normalizeKoodoDir(this.settings.koodoDir),
 			strategy,
 			backup_before_overwrite: this.settings.backupBeforeOverwrite,
 			recursive: this.settings.recursive,
