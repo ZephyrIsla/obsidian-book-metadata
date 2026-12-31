@@ -8,7 +8,7 @@ import type { Locale } from './i18n';
 /** 低于这个版本不干活：需要 Calibre 自带的 Python 3.10+ 与内置 PIL。 */
 export const MIN_CALIBRE_VERSION = '6.0.0';
 
-export type BridgeErrorCode = 'calibre' | 'calibre-too-old' | 'timeout' | 'bridge';
+export type BridgeErrorCode = 'calibre' | 'calibre-too-old' | 'timeout' | 'bridge' | 'cancelled';
 
 export class BridgeError extends Error {
 	code: BridgeErrorCode;
@@ -32,6 +32,7 @@ export interface ExecOutcome {
 	stdout: string;
 	stderr: string;
 	timedOut: boolean;
+	cancelled: boolean;
 }
 
 export interface BridgeEnv {
@@ -58,6 +59,8 @@ export interface CallOptions {
 	timeoutMs?: number;
 	onLog?: (line: KernelLogLine) => void;
 	onProgress?: (line: KernelProgressLine) => void;
+	/** 取消时中止 calibre-debug 子进程（Python 被终止，已写的卡片保留） */
+	signal?: AbortSignal;
 }
 
 const EXE_NAME = process.platform === 'win32' ? 'calibre-debug.exe' : 'calibre-debug';
@@ -89,18 +92,20 @@ export function execFileCapture(
 	exe: string,
 	args: string[],
 	timeoutMs: number,
-	onLine?: (line: string) => void
+	onLine?: (line: string) => void,
+	signal?: AbortSignal
 ): Promise<ExecOutcome> {
 	return new Promise((resolve) => {
 		let done = false;
 		const child = execFile(
 			exe,
 			args,
-			{ windowsHide: true, timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, encoding: 'utf8' },
+			{ windowsHide: true, timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, encoding: 'utf8', signal },
 			(err: any, stdout: string | Buffer, stderr: string | Buffer) => {
 				if (done) return;
 				done = true;
-				const timedOut = !!(err && (err.killed === true || err.signal === 'SIGTERM'));
+				const cancelled = !!(err && (err.name === 'AbortError' || err.code === 'ABORT_ERR'));
+				const timedOut = !!(err && !cancelled && (err.killed === true || err.signal === 'SIGTERM'));
 				let code = 0;
 				if (err) code = typeof err.code === 'number' ? err.code : 1;
 				resolve({
@@ -108,6 +113,7 @@ export function execFileCapture(
 					stdout: String(stdout || ''),
 					stderr: String(stderr || ''),
 					timedOut,
+					cancelled,
 				});
 			}
 		);
@@ -299,7 +305,9 @@ export class BookMetaBridge {
 				if (obj.type === 'log') opts.onLog?.(obj as KernelLogLine);
 				else if (obj.type === 'progress') opts.onProgress?.(obj as KernelProgressLine);
 				else if (obj.type === 'result') resultLine = obj;
-			});
+			}, opts.signal);
+
+			if (r.cancelled) throw new BridgeError('cancelled');
 
 			let data: any = null;
 			try {

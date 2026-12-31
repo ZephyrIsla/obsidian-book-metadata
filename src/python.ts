@@ -2,6 +2,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import kernelSrc from 'virtual:python:bookmeta.py';
+import protoSrc from 'virtual:python:bm_proto.py';
+import cleanSrc from 'virtual:python:bm_clean.py';
+import engineSrc from 'virtual:python:bm_engine.py';
 
 export interface ScriptPaths {
 	/** 释放目录（含内容 hash，升级后自动换新） */
@@ -14,6 +17,9 @@ export interface ScriptPaths {
 /** 内核源文件表：以后加脚本就往这里加，构建时都会嵌进 main.js。 */
 const SOURCES: Record<string, string> = {
 	'bookmeta.py': kernelSrc,
+	'bm_proto.py': protoSrc,
+	'bm_clean.py': cleanSrc,
+	'bm_engine.py': engineSrc,
 };
 
 /** 所有 Python 文件的内容指纹：内容一变，hash 就变。 */

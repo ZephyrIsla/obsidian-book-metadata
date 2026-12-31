@@ -132,6 +132,80 @@ export const en = {
 	'download.linuxOnly':
 		'Automatic download is only available on Windows and macOS. Please use the download page.',
 	'download.badFolder': 'Folder does not exist or is not writable: {path}',
+
+	// ------------------------------------------------------------ M1: local generation
+	'cmd.generateLocal': 'Generate local detail notes (current settings)',
+	'cmd.openGenerate': 'Generate detail notes… (choose options)',
+	'notice.generate.running': 'Generating local detail notes…',
+	'notice.generate.busy': 'A generation task is already running.',
+	'notice.generate.done':
+		'Done: new {new}, rewritten {rewrite}, cover added {cover}, skipped {skipped}, failed {failed}. Report: {report}',
+	'notice.generate.noFiles': 'No ebooks found. Check the library folders setting.',
+	'notice.generate.cancelled': 'Generation stopped (cards already written are kept).',
+	'err.cancelled': 'Cancelled.',
+
+	'settings.generate.heading': 'Local generation (offline)',
+	'settings.generate.desc':
+		'Scan the library, read metadata and covers through Calibre, and write detail notes from the template. No network access in this mode.',
+	'settings.generate.run': 'Generate local detail notes…',
+
+	'settings.strategy.name': 'Existing cards',
+	'settings.strategy.desc': 'What to do when a detail note already exists:',
+	'settings.strategy.cover_only': 'Add cover only (recommended first run)',
+	'settings.strategy.cover_only.hint':
+		'Card without a cover → add the cover field; card with a cover → skip.',
+	'settings.strategy.overwrite': 'Rewrite from template',
+	'settings.strategy.overwrite.hint':
+		'Rewrite existing cards from the template (keeps preserved fields and hand-written body lines; can back up first).',
+	'settings.strategy.skip': 'Skip existing cards',
+	'settings.strategy.skip.hint': 'Leave existing cards untouched; only create cards for new books.',
+
+	'settings.filename.name': 'Filename template',
+	'settings.filename.desc':
+		'Placeholders: {title} {author} {year} {format}. ".md" is added automatically and illegal characters are cleaned. Default: {title}({author}).',
+	'settings.filename.placeholder': '{title}({author})',
+	'settings.bilingual.name': 'Keep bilingual title (original title)',
+	'settings.bilingual.desc':
+		'On: keep "中文 = English" as is. Off: keep only the Chinese half.',
+	'settings.backup.name': 'Back up old cards before overwriting',
+	'settings.backup.desc': 'Saves the old note as "xxx.md.bak-<timestamp>" before rewriting.',
+	'settings.preserve.name': 'Fields preserved verbatim on rewrite',
+	'settings.preserve.desc':
+		'Comma separated, e.g. collections, status, book_begin, book_end. When the old card has a value, its raw block is copied over.',
+	'settings.recursive.name': 'Scan subfolders recursively',
+	'settings.recursive.desc': 'Off: only look at the top level of each library folder.',
+	'settings.exclude.name': 'Excluded folders',
+	'settings.exclude.desc':
+		'One folder name per line (names, not paths). Folders with these names are skipped while scanning.',
+	'settings.exclude.placeholder': '@eaDir\n.obsidian\n.trash\ntemp',
+
+	'generate.title': 'Generate local detail notes (offline)',
+	'generate.info.library': 'Library folders: {valid} of {total} exist',
+	'generate.info.none': 'No usable library folder yet. Add one in settings first.',
+	'generate.info.out': 'Output: {path}',
+	'generate.info.template': 'Template: {path}',
+	'generate.info.templateMissing': 'Template not found: {path}',
+	'generate.info.covers': 'Covers: {path}',
+	'generate.strategy': 'Existing cards',
+	'generate.limit': 'Limit (0 = all)',
+	'generate.limit.placeholder': '0',
+	'generate.start': 'Start',
+	'generate.stop': 'Stop',
+	'generate.close': 'Close',
+	'generate.openSettings': 'Open settings',
+	'generate.openReports': 'Open reports folder',
+	'generate.running': 'Generating…',
+	'generate.progress': '{current} / {total} · {name}',
+	'generate.started': 'Started: {total} books',
+	'generate.stopping': 'Stopping…',
+	'generate.stopped': 'Stopped (cards already written are kept; the report may be incomplete).',
+	'generate.finished':
+		'Done: new {new}, rewritten {rewrite}, cover added {cover}, skipped {skipped}, failed {failed}, no ISBN {noIsbn}',
+	'generate.report': 'Report: {path}',
+	'generate.noFiles': 'No ebooks found.',
+	'generate.logEmpty': '(log will appear here)',
+	'generate.failed': 'Generation failed: {msg}',
+	'generate.busy': 'A generation task is already running.',
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -4,9 +4,21 @@ import type BookMetadataPlugin from './main';
 import { MIN_CALIBRE_VERSION, versionAtLeast } from './bridge';
 import { probeInstaller } from './calibre-download';
 import { CalibreDownloadModal } from './download-modal';
-import type { LanguageSetting } from './i18n';
-import { normalizeVaultRelative, splitLines, stripQuotes } from './settings-data';
+import { LocalGenerateModal } from './generate-modal';
+import type { LanguageSetting, MessageKey } from './i18n';
+import {
+	DEFAULT_FILENAME_TEMPLATE,
+	ExistingStrategy,
+	normalizeVaultRelative,
+	splitCsv,
+	splitLines,
+	stripQuotes,
+} from './settings-data';
 import { WorkspaceError } from './workspace';
+
+function strategyKey(s: ExistingStrategy, hint = false): MessageKey {
+	return ('settings.strategy.' + s + (hint ? '.hint' : '')) as MessageKey;
+}
 
 const CALIBRE_DOWNLOAD_PAGE: Record<string, string> = {
 	'zh-cn': 'https://calibre-ebook.com/zh_CN/download',
@@ -315,6 +327,95 @@ export class BookMetadataSettingTab extends PluginSettingTab {
 			});
 		coversHintEl = containerEl.createDiv({ cls: 'bm-hint' });
 		refreshCoversHint();
+
+		// ------------------------------------------------------------ 本地生成
+		new Setting(containerEl).setName(t('settings.generate.heading')).setHeading();
+		const genActions = containerEl.createDiv({ cls: 'bm-card-actions' });
+		new ButtonComponent(genActions)
+			.setButtonText(t('settings.generate.run'))
+			.setCta()
+			.onClick(() => new LocalGenerateModal(plugin.app, plugin).open());
+		containerEl.createDiv({ cls: 'bm-hint', text: t('settings.generate.desc') });
+
+		const strategyHintEl = containerEl.createDiv({ cls: 'bm-hint' });
+		new Setting(containerEl)
+			.setName(t('settings.strategy.name'))
+			.setDesc(t('settings.strategy.desc'))
+			.addDropdown((dd) => {
+				for (const v of ['cover_only', 'overwrite', 'skip'] as ExistingStrategy[]) {
+					dd.addOption(v, t(strategyKey(v)));
+				}
+				dd.setValue(s.existingStrategy);
+				dd.onChange(async (v) => {
+					s.existingStrategy = v as ExistingStrategy;
+					await plugin.saveSettings();
+					strategyHintEl.setText(t(strategyKey(s.existingStrategy, true)));
+				});
+			});
+		strategyHintEl.setText(t(strategyKey(s.existingStrategy, true)));
+
+		new Setting(containerEl)
+			.setName(t('settings.filename.name'))
+			.setDesc(t('settings.filename.desc'))
+			.addText((text) => {
+				text
+					.setPlaceholder(t('settings.filename.placeholder'))
+					.setValue(s.filenameTemplate)
+					.onChange(async (v) => {
+						s.filenameTemplate = v.trim() || DEFAULT_FILENAME_TEMPLATE;
+						await plugin.saveSettings();
+					});
+			});
+		new Setting(containerEl)
+			.setName(t('settings.bilingual.name'))
+			.setDesc(t('settings.bilingual.desc'))
+			.addToggle((tg) =>
+				tg.setValue(s.keepBilingualTitle).onChange(async (v) => {
+					s.keepBilingualTitle = v;
+					await plugin.saveSettings();
+				})
+			);
+		new Setting(containerEl)
+			.setName(t('settings.backup.name'))
+			.setDesc(t('settings.backup.desc'))
+			.addToggle((tg) =>
+				tg.setValue(s.backupBeforeOverwrite).onChange(async (v) => {
+					s.backupBeforeOverwrite = v;
+					await plugin.saveSettings();
+				})
+			);
+		new Setting(containerEl)
+			.setName(t('settings.preserve.name'))
+			.setDesc(t('settings.preserve.desc'))
+			.addText((text) => {
+				text.setValue(s.preserveFields.join(', ')).onChange(async (v) => {
+					s.preserveFields = splitCsv(v);
+					await plugin.saveSettings();
+				});
+			});
+		new Setting(containerEl)
+			.setName(t('settings.recursive.name'))
+			.setDesc(t('settings.recursive.desc'))
+			.addToggle((tg) =>
+				tg.setValue(s.recursive).onChange(async (v) => {
+					s.recursive = v;
+					await plugin.saveSettings();
+				})
+			);
+		const exclSetting = new Setting(containerEl)
+			.setName(t('settings.exclude.name'))
+			.setDesc(t('settings.exclude.desc'))
+			.addTextArea((ta) => {
+				ta.setPlaceholder(t('settings.exclude.placeholder'));
+				ta.setValue(s.excludeDirs.join('\n'));
+				ta.inputEl.rows = 4;
+				ta.inputEl.addClass('bm-setting-textarea');
+				ta.onChange(async (v) => {
+					s.excludeDirs = splitLines(v);
+					await plugin.saveSettings();
+				});
+			});
+		exclSetting.settingEl.addClass('bm-stacked');
 
 		// ------------------------------------------------------------ 关于
 		new Setting(containerEl).setName(t('settings.about.heading')).setHeading();

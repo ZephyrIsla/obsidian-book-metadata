@@ -13,3 +13,7 @@ data.json
 .DS_Store
 Thumbs.db
 *.tmp
+
+# python
+__pycache__/
+*.pyc

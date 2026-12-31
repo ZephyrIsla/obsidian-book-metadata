@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Book Metadata Python kernel (M0).
+"""Book Metadata Python kernel (M1).
 
 Run through Calibre's bundled Python:
 
     calibre-debug -e bookmeta.py -- --version
     calibre-debug -e bookmeta.py -- --hello --lang zh-cn --out result.json
+    calibre-debug -e bookmeta.py -- --generate --config run.json --out result.json
 
 Wire protocol (stdout, one JSON object per line, UTF-8):
 
@@ -25,34 +26,15 @@ import platform
 import sys
 import time
 import traceback
+from pathlib import Path
+
+# calibre-debug -e 运行本脚本时，同目录模块不一定在 sys.path 里
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bm_proto import emit, log, progress, utf8_stdio  # noqa: E402
 
 KERNEL_NAME = "book-meta"
-KERNEL_VERSION = "0.1.0"
-
-
-def _utf8_stdio() -> None:
-    """calibre-debug on Windows may hand us a cp936 stdout; force UTF-8."""
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
-        except Exception:
-            pass
-
-
-def emit(obj: dict) -> None:
-    try:
-        sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
-        sys.stdout.flush()
-    except Exception:
-        pass
-
-
-def log(message: str, level: str = "info", **extra) -> None:
-    emit({"type": "log", "level": level, "message": message, **extra})
-
-
-def progress(current: int, total: int, message: str = "") -> None:
-    emit({"type": "progress", "current": current, "total": total, "message": message})
+KERNEL_VERSION = "0.2.0"
 
 
 def write_result(out_path: str, result: dict) -> None:
@@ -116,10 +98,25 @@ def cmd_hello(args: argparse.Namespace) -> dict:
     }
 
 
+def cmd_generate(args: argparse.Namespace) -> dict:
+    """本地模式：扫描书库 → 读取 Calibre 元数据/封面 → 写明细页 + 报告（不联网）。"""
+    if not args.config:
+        raise RuntimeError("--generate 需要 --config <json>")
+    from bm_engine import load_engine_config, run_generate  # noqa: E402
+
+    cfg_path = Path(args.config)
+    if not cfg_path.exists():
+        raise RuntimeError(f"配置文件不存在：{cfg_path}")
+    cfg = load_engine_config(cfg_path)
+    return run_generate(cfg)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="bookmeta.py", add_help=True)
     parser.add_argument("--version", action="store_true", help="print kernel version info")
     parser.add_argument("--hello", action="store_true", help="run the hello smoke command")
+    parser.add_argument("--generate", action="store_true", help="generate detail notes (local only)")
+    parser.add_argument("--config", default="", help="path to the run config JSON (for --generate)")
     parser.add_argument("--lang", default="en", help="language for human-readable output")
     parser.add_argument("--echo", default="", help="echo this text back (hello test)")
     parser.add_argument("--out", default="", help="write the result JSON to this path")
@@ -127,7 +124,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str]) -> int:
-    _utf8_stdio()
+    utf8_stdio()
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -135,8 +132,10 @@ def main(argv: list[str]) -> int:
         result = cmd_version(args)
     elif args.hello:
         result = cmd_hello(args)
+    elif args.generate:
+        result = cmd_generate(args)
     else:
-        result = {"ok": False, "error": "no command given (try --version or --hello)"}
+        result = {"ok": False, "error": "no command given (try --version, --hello or --generate)"}
 
     if args.out:
         try:

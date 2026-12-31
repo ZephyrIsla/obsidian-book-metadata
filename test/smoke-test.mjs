@@ -166,7 +166,7 @@ async function main() {
 	});
 	ok(hello.ok === true && typeof hello.python === 'string', 'hello returned ok + python version');
 	ok(hello.message.includes('你好'), 'hello message localized (zh-cn)');
-	ok(hello.version === '0.1.0', 'kernel version reported');
+	ok(/^\d+\.\d+\.\d+$/.test(hello.version), 'kernel version reported');
 	ok(logs.length >= 1, 'JSON log lines streamed to callback');
 	ok(progress.length === 3 && progress[2].current === 3, 'JSON progress lines streamed to callback');
 
@@ -183,6 +183,17 @@ async function main() {
 	const check = await plugin.selfCheck();
 	ok(check.ok && check.text.includes(calibre.version), 'selfCheck ok and includes Calibre version');
 	ok(check.text.includes('你好'), 'selfCheck text carries hello message (localized)');
+
+	// 6b. local generation wiring (M1): empty library → total 0; config carries new fields
+	plugin.settings.libraryDirs = [];
+	plugin.settings.existingStrategy = 'overwrite';
+	plugin.settings.filenameTemplate = '{title}';
+	const genCfg = plugin.buildEngineConfig('overwrite', 3);
+	ok(genCfg.strategy === 'overwrite' && genCfg.limit === 3, 'engine config strategy/limit');
+	ok(genCfg.filename_template === '{title}' && genCfg.keep_bilingual_title === true, 'engine config naming fields');
+	ok(Array.isArray(genCfg.preserve_fields) && genCfg.preserve_fields.includes('collections'), 'engine config preserve fields');
+	const emptyRun = await plugin.generateLocal({ strategy: 'overwrite', limit: 1 });
+	ok(emptyRun.ok === true && emptyRun.summary.total === 0, 'generateLocal with empty library returns total 0');
 
 	// 7. custom template path resolution
 	plugin.settings.templatePath = 'custom/tpl.md';

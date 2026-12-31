@@ -14,6 +14,12 @@ export const WORKSPACE_SUBDIRS = {
 	tables: 'tables',
 } as const;
 
+export type ExistingStrategy = 'cover_only' | 'overwrite' | 'skip';
+
+export const DEFAULT_FILENAME_TEMPLATE = '{title}({author})';
+export const DEFAULT_PRESERVE_FIELDS = ['collections', 'status', 'book_begin', 'book_end'];
+export const DEFAULT_EXCLUDE_DIRS = ['@eaDir', '.obsidian', '.trash', 'temp'];
+
 export interface BookMetaSettings {
 	language: LanguageSetting;
 	/** Calibre 可执行文件或安装目录；空 = 自动检测 */
@@ -28,6 +34,20 @@ export interface BookMetaSettings {
 	templatePath: string;
 	/** 封面文件夹（库内相对路径或绝对路径）；空 = <workspaceDir>/book_covers */
 	coversDir: string;
+	/** 文件名模板，如 {title}({author}) */
+	filenameTemplate: string;
+	/** 书名保留双语（`中文 = English`）；关掉只留中文那半 */
+	keepBilingualTitle: boolean;
+	/** 已有卡片怎么处理 */
+	existingStrategy: ExistingStrategy;
+	/** 重写前备份旧卡片（.bak-时间） */
+	backupBeforeOverwrite: boolean;
+	/** 重写时原样保留的 frontmatter 字段 */
+	preserveFields: string[];
+	/** 是否递归扫描子文件夹 */
+	recursive: boolean;
+	/** 扫描时跳过的目录名（不是路径） */
+	excludeDirs: string[];
 }
 
 export const DEFAULT_SETTINGS: BookMetaSettings = {
@@ -38,6 +58,13 @@ export const DEFAULT_SETTINGS: BookMetaSettings = {
 	libraryDirs: [],
 	templatePath: '',
 	coversDir: '',
+	filenameTemplate: DEFAULT_FILENAME_TEMPLATE,
+	keepBilingualTitle: true,
+	existingStrategy: 'cover_only',
+	backupBeforeOverwrite: true,
+	preserveFields: [...DEFAULT_PRESERVE_FIELDS],
+	recursive: true,
+	excludeDirs: [...DEFAULT_EXCLUDE_DIRS],
 };
 
 export function stripQuotes(input: unknown): string {
@@ -85,6 +112,22 @@ export function splitLines(input: unknown): string[] {
 	return out;
 }
 
+/** 逗号 / 顿号 / 换行分隔的字段名列表（去空、去重、保序）。 */
+export function splitCsv(input: unknown): string[] {
+	const text = Array.isArray(input) ? input.join(',') : String(input ?? '');
+	const out: string[] = [];
+	const seen = new Set<string>();
+	for (const piece of text.split(/[,，、\r\n]+/)) {
+		const v = piece.trim();
+		if (!v) continue;
+		const key = v.toLowerCase();
+		if (seen.has(key)) continue;
+		seen.add(key);
+		out.push(v);
+	}
+	return out;
+}
+
 /** 绝对路径原样（归一化分隔符）；相对路径按库根目录解析。 */
 export function resolveVaultPath(vaultPath: string, p: string): string {
 	const raw = stripQuotes(p);
@@ -108,6 +151,18 @@ export function normalizeSettings(raw: any): BookMetaSettings {
 	} else {
 		libraryDirs = [];
 	}
+	const strategy: ExistingStrategy =
+		r.existingStrategy === 'overwrite' || r.existingStrategy === 'skip' || r.existingStrategy === 'cover_only'
+			? r.existingStrategy
+			: DEFAULT_SETTINGS.existingStrategy;
+	const filenameTemplate =
+		typeof r.filenameTemplate === 'string' && r.filenameTemplate.trim()
+			? r.filenameTemplate.trim()
+			: DEFAULT_FILENAME_TEMPLATE;
+	const preserveFields =
+		r.preserveFields !== undefined ? splitCsv(r.preserveFields) : [...DEFAULT_PRESERVE_FIELDS];
+	const excludeDirs =
+		r.excludeDirs !== undefined ? splitLines(r.excludeDirs) : [...DEFAULT_EXCLUDE_DIRS];
 	return {
 		language: lang,
 		calibrePath: stripQuotes(r.calibrePath),
@@ -116,5 +171,12 @@ export function normalizeSettings(raw: any): BookMetaSettings {
 		libraryDirs,
 		templatePath: stripQuotes(r.templatePath),
 		coversDir: stripQuotes(r.coversDir),
+		filenameTemplate,
+		keepBilingualTitle: r.keepBilingualTitle === undefined ? true : !!r.keepBilingualTitle,
+		existingStrategy: strategy,
+		backupBeforeOverwrite: r.backupBeforeOverwrite === undefined ? true : !!r.backupBeforeOverwrite,
+		preserveFields,
+		recursive: r.recursive === undefined ? true : !!r.recursive,
+		excludeDirs,
 	};
 }

@@ -1,10 +1,21 @@
 import { Notice, Plugin } from 'obsidian';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
-import { BookMetaBridge, BridgeError, MIN_CALIBRE_VERSION, versionAtLeast } from './bridge';
+import {
+	BookMetaBridge,
+	BridgeError,
+	KernelLogLine,
+	KernelProgressLine,
+	MIN_CALIBRE_VERSION,
+	versionAtLeast,
+} from './bridge';
+import { LocalGenerateModal } from './generate-modal';
 import { resolveLocale, translate, type Locale, type MessageKey } from './i18n';
 import {
 	BookMetaSettings,
+	DEFAULT_FILENAME_TEMPLATE,
+	ExistingStrategy,
 	normalizeSettings,
 	normalizeVaultRelative,
 	resolveVaultPath,
@@ -29,12 +40,43 @@ export interface SelfCheckResult {
 	text: string;
 }
 
+export interface GenerateSummary {
+	total: number;
+	new: number;
+	rewrite: number;
+	cover_added: number;
+	skipped: number;
+	failed: number;
+	renamed: number;
+	no_isbn: number;
+	orphans: number;
+	report?: string;
+	failed_items?: string[];
+}
+
+export interface GenerateResult {
+	ok: boolean;
+	summary: GenerateSummary;
+	report: string;
+}
+
+export interface GenerateOptions {
+	/** 不传则用设置里的默认策略 */
+	strategy?: ExistingStrategy;
+	/** 0 / 不传 = 全部 */
+	limit?: number;
+	signal?: AbortSignal;
+	onLog?: (line: KernelLogLine) => void;
+	onProgress?: (line: KernelProgressLine) => void;
+}
+
 export default class BookMetadataPlugin extends Plugin {
 	settings!: BookMetaSettings;
 	bridge!: BookMetaBridge;
 	locale: Locale = 'en';
 	private vaultPath = '';
 	private commandRefs: Array<{ cmd: any; key: MessageKey }> = [];
+	private generating = false;
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -65,6 +107,12 @@ export default class BookMetadataPlugin extends Plugin {
 		});
 		this.registerCommand('open-workspace', 'cmd.openWorkspace', () => {
 			void this.openWorkspaceFolder();
+		});
+		this.registerCommand('generate-local', 'cmd.generateLocal', () => {
+			void this.runGenerateLocalCommand();
+		});
+		this.registerCommand('open-generate', 'cmd.openGenerate', () => {
+			new LocalGenerateModal(this.app, this).open();
 		});
 	}
 
@@ -152,20 +200,145 @@ export default class BookMetadataPlugin extends Plugin {
 		}
 	}
 
+	/** 用系统文件管理器打开任意文件夹 */
+	async openFolder(target: string): Promise<boolean> {
+		try {
+			fs.mkdirSync(target, { recursive: true });
+			const electron = require('electron');
+			if (electron && electron.shell && typeof electron.shell.openPath === 'function') {
+				const err = await electron.shell.openPath(target);
+				if (!err) return true;
+			}
+		} catch (e) {
+			console.error('[book-metadata] open folder failed:', e);
+		}
+		return false;
+	}
+
 	/** 在系统文件管理器里打开插件文件夹 */
 	async openWorkspaceFolder(): Promise<void> {
 		const paths = this.ensureWorkspace();
-		try {
-			fs.mkdirSync(paths.root, { recursive: true });
-			const electron = require('electron');
-			if (electron && electron.shell && typeof electron.shell.openPath === 'function') {
-				const err = await electron.shell.openPath(paths.root);
-				if (!err) return;
-			}
-		} catch (e) {
-			console.error('[book-metadata] open workspace failed:', e);
+		if (!(await this.openFolder(paths.root))) {
+			new Notice(this.t('notice.workspace.openedFailed', { path: paths.root }), 8000);
 		}
-		new Notice(this.t('notice.workspace.openedFailed', { path: paths.root }), 8000);
+	}
+
+	async openReportsFolder(): Promise<void> {
+		const paths = this.ensureWorkspace();
+		await this.openFolder(paths.reportsDir);
+	}
+
+	// ------------------------------------------------------------ 本地生成（M1）
+
+	isGenerating(): boolean {
+		return this.generating;
+	}
+
+	/** 给 Python 内核的本地生成配置（路径全部是绝对路径） */
+	buildEngineConfig(strategy: ExistingStrategy, limit: number): Record<string, unknown> {
+		const paths = this.workspacePaths();
+		const tpl = paths.templateExists ? paths.templateFile : paths.defaultTemplate;
+		return {
+			vault: this.vaultPath,
+			workspace: paths.root,
+			library_dirs: this.settings.libraryDirs.map((d) => resolveVaultPath(this.vaultPath, d)),
+			out_dir: paths.outDir,
+			covers_dir: paths.coversDir,
+			template: tpl,
+			isbn_map: paths.isbnMapFile,
+			state: paths.stateFile,
+			reports_dir: paths.reportsDir,
+			strategy,
+			backup_before_overwrite: this.settings.backupBeforeOverwrite,
+			recursive: this.settings.recursive,
+			include_ext: ['.epub', '.pdf', '.azw3', '.mobi'],
+			exclude_dirs: this.settings.excludeDirs,
+			filename_template: this.settings.filenameTemplate || DEFAULT_FILENAME_TEMPLATE,
+			keep_bilingual_title: this.settings.keepBilingualTitle,
+			preserve_fields: this.settings.preserveFields,
+			overwrite_keep_old_when_empty: true,
+			overwrite_preserve_body: true,
+			cover: { width: 1200, quality: 82, format: 'jpeg', embed_size: '480' },
+			pdf: { isbn_scan_pages: 3 },
+			limit: Math.max(0, Math.floor(limit || 0)),
+		};
+	}
+
+	/** 跑一次本地生成（不联网）。并发调用会被拒绝。 */
+	async generateLocal(opts: GenerateOptions = {}): Promise<GenerateResult> {
+		if (this.generating) throw new BridgeError('bridge', this.t('generate.busy'));
+		this.generating = true;
+		const strategy = opts.strategy || this.settings.existingStrategy;
+		const cfg = this.buildEngineConfig(strategy, opts.limit ?? 0);
+		const cfgPath = path.join(
+			os.tmpdir(),
+			`book-meta-run-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.json`
+		);
+		try {
+			fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 1), 'utf8');
+			const res = await this.bridge.call<GenerateResult>(['--generate', '--config', cfgPath], {
+				timeoutMs: 60 * 60 * 1000,
+				onLog: opts.onLog,
+				onProgress: opts.onProgress,
+				signal: opts.signal,
+			});
+			return res;
+		} finally {
+			this.generating = false;
+			try {
+				fs.unlinkSync(cfgPath);
+			} catch (e) {
+				// ignore
+			}
+		}
+	}
+
+	/** 命令面板：按当前设置直接生成（更新 Notice 进度） */
+	private async runGenerateLocalCommand(): Promise<void> {
+		if (this.generating) {
+			new Notice(this.t('notice.generate.busy'), 5000);
+			return;
+		}
+		const notice = new Notice(this.t('notice.generate.running'), 0);
+		let lastPct = -1;
+		try {
+			const res = await this.generateLocal({
+				onProgress: (p) => {
+					const pct = p.total ? Math.floor((p.current / p.total) * 100) : 0;
+					if (pct !== lastPct) {
+						lastPct = pct;
+						notice.setMessage(`${this.t('notice.generate.running')} ${pct}%`);
+					}
+				},
+				onLog: (l) => {
+					if (l.level === 'error') console.error('[book-metadata]', l.message);
+				},
+			});
+			notice.hide();
+			const s = res.summary;
+			if (!s || !s.total) {
+				new Notice(this.t('notice.generate.noFiles'), 9000);
+				return;
+			}
+			new Notice(
+				this.t('notice.generate.done', {
+					new: s.new,
+					rewrite: s.rewrite,
+					cover: s.cover_added,
+					skipped: s.skipped,
+					failed: s.failed,
+					report: s.report || '—',
+				}),
+				15000
+			);
+		} catch (e) {
+			notice.hide();
+			if (e instanceof BridgeError && e.code === 'cancelled') {
+				new Notice(this.t('notice.generate.cancelled'), 8000);
+			} else {
+				new Notice(this.describeError(e), 15000);
+			}
+		}
 	}
 
 	/** 环境自检：Calibre → 释放 Python 内核 → hello 命令 → 插件文件夹 */
@@ -214,6 +387,7 @@ export default class BookMetadataPlugin extends Plugin {
 				});
 			}
 			if (e.code === 'timeout') return this.t('err.timeout');
+			if (e.code === 'cancelled') return this.t('err.cancelled');
 			return this.t('err.bridge', { msg: e.message });
 		}
 		if (e instanceof WorkspaceError) {
