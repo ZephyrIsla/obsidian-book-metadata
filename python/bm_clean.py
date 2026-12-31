@@ -939,7 +939,7 @@ def keep_old_when_empty(new_text: str, old_text: str) -> str:
     if not old_text:
         return new_text
     # 这些字段由模板 / Koodo 决定新值，为空时不要拿旧卡的值回填
-    skip_keys = ("book", "cover", "title",
+    skip_keys = ("book", "cover", "title", "isbn",
                  "authors", "translators", "bookshelves", "book_tags", "status",
                  "reading_progress", "koodo",
                  # 旧字段名（旧模板遗留）

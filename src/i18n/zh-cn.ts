@@ -142,6 +142,19 @@ export const zhCn: Record<MessageKey, string> = {
 	'notice.generate.cancelled': '已停止生成（已写入的卡片保留）。',
 	'err.cancelled': '已取消。',
 
+	// ------------------------------------------------------------ M2a: ISBN 体检（离线）
+	'cmd.auditIsbn': '体检元数据 ISBN（离线）',
+	'notice.audit.running': '正在体检元数据里的 ISBN…',
+	'notice.audit.busy': '已有任务正在运行。',
+	'notice.audit.noFiles': '没有找到可体检的电子书。检查书库目录设置。',
+	'notice.audit.done':
+		'体检完成：{files} 个文件、{withIsbn} 本带 ISBN。写入 isbn_map {written}、已在 map {inMap}、按 map 修正 {mapFix}；可疑待补搜 {suspect}、套装 {sets}、停用未动 {disabled}。清单已打开。',
+	'settings.isbn.heading': 'ISBN 体检与映射表',
+	'settings.isbn.desc':
+		'离线检查元数据里的 ISBN：校验通过（校验位、中文书书号区）的写入 isbn_map；校验位错、中文书用了外国书号、套装单独列出来。生成卡片时 ISBN 只认 isbn_map。',
+	'settings.isbn.run': '体检元数据 ISBN（离线）',
+	'settings.isbn.openLists': '打开清单文件夹',
+
 	'settings.generate.heading': '本地生成（不联网）',
 	'settings.generate.desc':
 		'扫描书库，用 Calibre 读元数据和封面，按模板写出明细页。这个模式不会联网补全。',

@@ -193,8 +193,11 @@ async function main() {
 	ok(genCfg.filename_template === '{title}' && genCfg.keep_bilingual_title === true, 'engine config naming fields');
 	ok(Array.isArray(genCfg.preserve_fields) && genCfg.preserve_fields.includes('book_begin') && !genCfg.preserve_fields.includes('collections'), 'engine config preserve fields (template-driven, no hardcoded collections)');
 	ok(genCfg.koodo_dir === '', 'engine config koodo_dir empty by default');
+	ok(typeof genCfg.lists_dir === 'string' && genCfg.lists_dir.endsWith('lists'), 'engine config lists_dir');
 	const emptyRun = await plugin.generateLocal({ strategy: 'overwrite', limit: 1 });
 	ok(emptyRun.ok === true && emptyRun.summary.total === 0, 'generateLocal with empty library returns total 0');
+	const emptyAudit = await plugin.auditIsbn();
+	ok(emptyAudit.ok === true && emptyAudit.summary.files === 0, 'auditIsbn with empty library returns files 0');
 
 	// 7. custom template path resolution
 	plugin.settings.templatePath = 'custom/tpl.md';

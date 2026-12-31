@@ -470,6 +470,22 @@ export class BookMetadataSettingTab extends PluginSettingTab {
 			});
 		exclSetting.settingEl.addClass('bm-stacked');
 
+		// ------------------------------------------------------------ ISBN 体检（M2a）
+		new Setting(containerEl).setName(t('settings.isbn.heading')).setHeading();
+		const isbnActions = containerEl.createDiv({ cls: 'bm-card-actions' });
+		new ButtonComponent(isbnActions)
+			.setButtonText(t('settings.isbn.run'))
+			.setCta()
+			.onClick(() => {
+				void plugin.runAuditIsbn();
+			});
+		new ButtonComponent(isbnActions)
+			.setButtonText(t('settings.isbn.openLists'))
+			.onClick(() => {
+				void plugin.openListsFolder();
+			});
+		containerEl.createDiv({ cls: 'bm-hint', text: t('settings.isbn.desc') });
+
 		// ------------------------------------------------------------ 关于
 		new Setting(containerEl).setName(t('settings.about.heading')).setHeading();
 		const aboutEl = containerEl.createDiv({ cls: 'bm-hint' });

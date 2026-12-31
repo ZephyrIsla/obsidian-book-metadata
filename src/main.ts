@@ -73,6 +73,36 @@ export interface GenerateOptions {
 	onProgress?: (line: KernelProgressLine) => void;
 }
 
+export interface AuditSummary {
+	files: number;
+	with_isbn: number;
+	no_isbn: number;
+	failed: number;
+	written: number;
+	in_map: number;
+	map_fix: number;
+	suspect: number;
+	bad_fmt: number;
+	bad_group: number;
+	sets: number;
+	disabled: number;
+}
+
+export interface AuditResult {
+	ok: boolean;
+	summary: AuditSummary;
+	list_md: string;
+	list_txt: string;
+	latest: string;
+	failed_items?: string[];
+}
+
+export interface AuditOptions {
+	signal?: AbortSignal;
+	onLog?: (line: KernelLogLine) => void;
+	onProgress?: (line: KernelProgressLine) => void;
+}
+
 export default class BookMetadataPlugin extends Plugin {
 	settings!: BookMetaSettings;
 	bridge!: BookMetaBridge;
@@ -116,6 +146,9 @@ export default class BookMetadataPlugin extends Plugin {
 		});
 		this.registerCommand('open-generate', 'cmd.openGenerate', () => {
 			new LocalGenerateModal(this.app, this).open();
+		});
+		this.registerCommand('audit-isbn', 'cmd.auditIsbn', () => {
+			void this.runAuditIsbn();
 		});
 	}
 
@@ -231,6 +264,11 @@ export default class BookMetadataPlugin extends Plugin {
 		await this.openFolder(paths.reportsDir);
 	}
 
+	async openListsFolder(): Promise<void> {
+		const paths = this.ensureWorkspace();
+		await this.openFolder(paths.listsDir);
+	}
+
 	// ------------------------------------------------------------ 本地生成（M1）
 
 	isGenerating(): boolean {
@@ -251,6 +289,7 @@ export default class BookMetadataPlugin extends Plugin {
 			isbn_map: paths.isbnMapFile,
 			state: paths.stateFile,
 			reports_dir: paths.reportsDir,
+			lists_dir: paths.listsDir,
 			koodo_dir: normalizeKoodoDir(this.settings.koodoDir),
 			strategy,
 			backup_before_overwrite: this.settings.backupBeforeOverwrite,
@@ -343,6 +382,106 @@ export default class BookMetadataPlugin extends Plugin {
 				new Notice(this.describeError(e), 15000);
 			}
 		}
+	}
+
+	// ------------------------------------------------------------ ISBN 体检（M2a，离线）
+
+	/** 离线体检元数据里的 ISBN：校验通过的写入 isbn_map，可疑的出清单。 */
+	async auditIsbn(opts: AuditOptions = {}): Promise<AuditResult> {
+		if (this.generating) throw new BridgeError('bridge', this.t('notice.audit.busy'));
+		this.generating = true;
+		const cfg = this.buildEngineConfig(this.settings.existingStrategy, 0);
+		const cfgPath = path.join(
+			os.tmpdir(),
+			`book-meta-audit-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.json`
+		);
+		try {
+			fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 1), 'utf8');
+			const res = await this.bridge.call<AuditResult>(['--audit-isbn', '--config', cfgPath], {
+				timeoutMs: 60 * 60 * 1000,
+				onLog: opts.onLog,
+				onProgress: opts.onProgress,
+				signal: opts.signal,
+			});
+			return res;
+		} finally {
+			this.generating = false;
+			try {
+				fs.unlinkSync(cfgPath);
+			} catch (e) {
+				// ignore
+			}
+		}
+	}
+
+	/** 命令面板 / 设置页：体检元数据 ISBN（离线） */
+	async runAuditIsbn(): Promise<void> {
+		if (this.generating) {
+			new Notice(this.t('notice.audit.busy'), 5000);
+			return;
+		}
+		const notice = new Notice(this.t('notice.audit.running'), 0);
+		let lastPct = -1;
+		try {
+			const res = await this.auditIsbn({
+				onProgress: (p) => {
+					const pct = p.total ? Math.floor((p.current / p.total) * 100) : 0;
+					if (pct !== lastPct) {
+						lastPct = pct;
+						notice.setMessage(`${this.t('notice.audit.running')} ${pct}%`);
+					}
+				},
+				onLog: (l) => {
+					if (l.level === 'error') console.error('[book-metadata]', l.message);
+				},
+			});
+			notice.hide();
+			const s = res.summary;
+			if (!s || !s.files) {
+				new Notice(this.t('notice.audit.noFiles'), 9000);
+				return;
+			}
+			new Notice(
+				this.t('notice.audit.done', {
+					files: s.files,
+					withIsbn: s.with_isbn,
+					written: s.written,
+					inMap: s.in_map,
+					mapFix: s.map_fix,
+					suspect: s.suspect,
+					sets: s.sets,
+					disabled: s.disabled,
+				}),
+				15000
+			);
+			// 打开给人看的清单（库内相对路径）
+			const rel = this.vaultRelPath(res.list_md);
+			const ws: any = this.app.workspace as any;
+			if (rel && ws && typeof ws.openLinkText === 'function') {
+				void ws.openLinkText(rel, '', true);
+			}
+		} catch (e) {
+			notice.hide();
+			if (e instanceof BridgeError && e.code === 'cancelled') {
+				new Notice(this.t('notice.generate.cancelled'), 8000);
+			} else {
+				new Notice(this.describeError(e), 15000);
+			}
+		}
+	}
+
+	/** 绝对路径 → 库内相对路径（不在库内返回 ""） */
+	private vaultRelPath(abs: string): string {
+		try {
+			if (!abs || !this.vaultPath) return '';
+			const rel = path.relative(this.vaultPath, abs);
+			if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+				return rel.split(path.sep).join('/');
+			}
+		} catch (e) {
+			// ignore
+		}
+		return '';
 	}
 
 	/** 环境自检：Calibre → 释放 Python 内核 → hello 命令 → 插件文件夹 */

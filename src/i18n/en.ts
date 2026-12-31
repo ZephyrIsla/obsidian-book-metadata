@@ -154,6 +154,19 @@ export const en = {
 	'notice.generate.cancelled': 'Generation stopped (cards already written are kept).',
 	'err.cancelled': 'Cancelled.',
 
+	// ------------------------------------------------------------ M2a: metadata ISBN audit (offline)
+	'cmd.auditIsbn': 'Audit metadata ISBNs (offline)',
+	'notice.audit.running': 'Auditing metadata ISBNs…',
+	'notice.audit.busy': 'A task is already running.',
+	'notice.audit.noFiles': 'No ebooks found to audit. Check the library folders setting.',
+	'notice.audit.done':
+		'Audit done: {files} files, {withIsbn} with ISBN. Written to isbn_map {written}, already in map {inMap}, map wins {mapFix}; suspect {suspect}, sets {sets}, disabled untouched {disabled}. The list has been opened.',
+	'settings.isbn.heading': 'ISBN audit & map',
+	'settings.isbn.desc':
+		'Offline check of metadata ISBNs: valid ones (checksum, Chinese registration group) are written into isbn_map; bad checksums, Chinese books with foreign ISBNs and box sets are listed separately. Card generation reads ISBN from isbn_map only.',
+	'settings.isbn.run': 'Audit metadata ISBNs (offline)',
+	'settings.isbn.openLists': 'Open lists folder',
+
 	'settings.generate.heading': 'Local generation (offline)',
 	'settings.generate.desc':
 		'Scan the library, read metadata and covers through Calibre, and write detail notes from the template. No network access in this mode.',

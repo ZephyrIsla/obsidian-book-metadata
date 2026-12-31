@@ -46,6 +46,7 @@ from bm_clean import (
     safe_name,
     write_note,
 )
+from bm_isbn import effective_map, load_map_raw
 from bm_koodo import KoodoContext
 from bm_proto import log, progress
 
@@ -62,6 +63,7 @@ ENGINE_DEFAULTS: dict = {
     "isbn_map": "",
     "state": "",
     "reports_dir": "",
+    "lists_dir": "",
     "koodo_dir": "",
     "strategy": "cover_only",            # cover_only / overwrite / skip
     "backup_before_overwrite": True,
@@ -119,46 +121,21 @@ def load_engine_config(path: Path) -> dict:
 # ISBN 映射（与 book_card.py 相同的采用规则）
 # ---------------------------------------------------------------------------
 def load_isbn_map_file(path: Path | str) -> dict[str, str]:
+    """读 isbn_map.json 的可用 ISBN（采用规则见 bm_isbn：手改永远优先）。"""
     if not path:
         return {}
-    p = Path(path)
-    if not p.exists():
-        return {}
-    try:
-        raw = json.loads(p.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
-        return {}
-    items = raw.get("items") if isinstance(raw, dict) else None
-    out: dict[str, str] = {}
-    for key, val in (items or {}).items():
-        if isinstance(val, dict):
-            isbn = norm_isbn(val.get("isbn"))
-            if not isbn:
-                continue
-            fetched = norm_isbn(val.get("fetched_isbn") or "")
-            manual = (val.get("manual") is True
-                      or ("fetched_isbn" in val and bool(isbn) and isbn != fetched))
-            if val.get("use") is False and not manual:
-                continue
-            out[key] = isbn
-            continue
-        isbn = norm_isbn(val)
-        if isbn:
-            out[key] = isbn
-    return out
+    return effective_map(load_map_raw(path))
 
 
-def resolve_isbn(meta_isbn: str, map_isbn: str, card_isbn: str) -> tuple[str, str]:
-    """决定用哪个 ISBN：① isbn_map.json → ② 电子书元数据 → ③ 卡片手填（只兜底）。"""
+def resolve_isbn(map_isbn: str) -> tuple[str, str]:
+    """生成卡片时 ISBN 只认 isbn_map.json（M2 起统一来源）。
+
+    体检通过的元数据号、豆瓣核对过的号、你手改过的号都在 isbn_map 里；
+    元数据里没经过体检的号、旧卡片里的号都不再直接采用，避免把错号写进卡片。
+    """
     mp = norm_isbn(map_isbn)
     if mp:
         return mp, "isbn_map.json"
-    m = norm_isbn(meta_isbn)
-    if m:
-        return m, "元数据"
-    c = norm_isbn(card_isbn)
-    if c:
-        return c, "卡片手填"
     return "", ""
 
 
@@ -355,8 +332,8 @@ def _is_junk_author(name: str) -> bool:
     return bool(_JUNK_AUTHORS.match((name or "").strip()))
 
 
-def parse_book(path: Path, cfg: dict) -> Book:
-    """用 Calibre 读 EPUB / PDF / AZW3 / MOBI 的元数据与封面。"""
+def parse_book(path: Path, cfg: dict, want_cover: bool = True) -> Book:
+    """用 Calibre 读 EPUB / PDF / AZW3 / MOBI 的元数据与封面（want_cover=False 跳过封面，体检用）。"""
     from calibre.ebooks.metadata.meta import get_metadata  # type: ignore[import-not-found]
 
     ext = path.suffix.lower().lstrip(".")
@@ -416,13 +393,14 @@ def parse_book(path: Path, cfg: dict) -> Book:
             book.year = raw_year
 
     # 封面：Calibre 的 cover_data → Pillow 缩放 JPEG
-    cd = getattr(mi, "cover_data", None)
-    if cd and len(cd) > 1 and cd[1]:
-        blob, src_ext = _prepare_cover(cd[1], cfg)
-        if blob:
-            book.cover = blob
-            book.cover_ext = src_ext or ".jpeg"
-            book.cover_from = "calibre"
+    if want_cover:
+        cd = getattr(mi, "cover_data", None)
+        if cd and len(cd) > 1 and cd[1]:
+            blob, src_ext = _prepare_cover(cd[1], cfg)
+            if blob:
+                book.cover = blob
+                book.cover_ext = src_ext or ".jpeg"
+                book.cover_from = "calibre"
 
     # 标题不可信 → 文件名
     if not plausible_title(book.title):
@@ -580,13 +558,11 @@ def write_report(rep_dir: Path, created, cover_added, skipped, failed,
             "",
             "| 来源 | 本数 | 什么时候用 |",
             "| --- | --- | --- |",
-            f"| isbn_map.json | {cnt.get('isbn_map.json', 0)} | 最优先：豆瓣核对过的、或你手改的 |",
-            f"| 电子书元数据 | {cnt.get('元数据', 0)} | map 里没有这本书时才用 |",
-            f"| 卡片手填 | {cnt.get('卡片手填', 0)} | 兜底：前面两样都没有、你又在卡片里填了才用 |",
-            f"| 没有 ISBN | {len(no_isbn or [])} | 三样都没有（本地模式不按书名搜） |",
+            f"| isbn_map.json | {cnt.get('isbn_map.json', 0)} | 唯一来源：体检通过的元数据号、豆瓣核对过的号、你手改的号 |",
+            f"| 没有 ISBN | {len(no_isbn or [])} | isbn_map 里没有有效条目（还没体检 / 待补搜 / 已停用） |",
             "",
         ]
-        for src in ("卡片手填", "isbn_map.json", "元数据"):
+        for src in ("isbn_map.json",):
             rows = [(t, i) for t, i, s in isbn_src if s == src]
             if not rows:
                 continue
@@ -597,8 +573,8 @@ def write_report(rep_dir: Path, created, cover_added, skipped, failed,
             lines += [
                 f"### ISBN 被换掉的（{len(isbn_conflicts)} 本）",
                 "",
-                "元数据或旧卡片里的 ISBN 和这次采用的不一致。现在优先级是"
-                "「isbn_map.json > 元数据 > 卡片手填」，下面列出来给你对一眼：",
+                "元数据或旧卡片里的 ISBN 和这次采用的不一致。现在 ISBN 只认 "
+                "isbn_map.json，下面列出来给你对一眼：",
                 "",
                 "| 书名 | 元数据 ISBN | 卡片 ISBN | 这次采用 | 来源 |",
                 "| --- | --- | --- | --- | --- |",
@@ -749,12 +725,9 @@ def run_generate(raw_cfg: dict) -> dict:
 
             card_isbn = norm_isbn(fm_field(old_text, "isbn")) if old_text else ""
             meta_isbn_raw = norm_isbn(book.isbn)
-            book.isbn, book.isbn_src = resolve_isbn(
-                book.isbn, isbn_map.get(path.name, ""), card_isbn)
+            book.isbn, book.isbn_src = resolve_isbn(isbn_map.get(path.name, ""))
             if book.isbn_src == "isbn_map.json":
                 book.notes.append("ISBN 取自 isbn_map")
-            elif book.isbn_src == "卡片手填":
-                book.notes.append("ISBN 取自卡片（兜底）")
 
             # Koodo Reader 数据：bookshelves / status / reading_progress / koodo
             if kctx and kctx.available:

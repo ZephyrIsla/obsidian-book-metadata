@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Book Metadata Python kernel (M1).
+"""Book Metadata Python kernel (M1 + M2a).
 
 Run through Calibre's bundled Python:
 
     calibre-debug -e bookmeta.py -- --version
     calibre-debug -e bookmeta.py -- --hello --lang zh-cn --out result.json
     calibre-debug -e bookmeta.py -- --generate --config run.json --out result.json
+    calibre-debug -e bookmeta.py -- --audit-isbn --config run.json --out result.json
 
 Wire protocol (stdout, one JSON object per line, UTF-8):
 
@@ -34,7 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bm_proto import emit, log, progress, utf8_stdio  # noqa: E402
 
 KERNEL_NAME = "book-meta"
-KERNEL_VERSION = "0.2.0"
+KERNEL_VERSION = "0.4.0"
 
 
 def write_result(out_path: str, result: dict) -> None:
@@ -111,12 +112,26 @@ def cmd_generate(args: argparse.Namespace) -> dict:
     return run_generate(cfg)
 
 
+def cmd_audit_isbn(args: argparse.Namespace) -> dict:
+    """离线体检：扫描元数据里的 ISBN，校验通过的写入 isbn_map，可疑的出清单（不联网）。"""
+    if not args.config:
+        raise RuntimeError("--audit-isbn 需要 --config <json>")
+    from bm_isbn import run_audit  # noqa: E402
+
+    cfg_path = Path(args.config)
+    if not cfg_path.exists():
+        raise RuntimeError(f"配置文件不存在：{cfg_path}")
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    return run_audit(cfg)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="bookmeta.py", add_help=True)
     parser.add_argument("--version", action="store_true", help="print kernel version info")
     parser.add_argument("--hello", action="store_true", help="run the hello smoke command")
     parser.add_argument("--generate", action="store_true", help="generate detail notes (local only)")
-    parser.add_argument("--config", default="", help="path to the run config JSON (for --generate)")
+    parser.add_argument("--audit-isbn", action="store_true", help="offline metadata ISBN audit (writes isbn_map + pending list)")
+    parser.add_argument("--config", default="", help="path to the run config JSON (for --generate / --audit-isbn)")
     parser.add_argument("--lang", default="en", help="language for human-readable output")
     parser.add_argument("--echo", default="", help="echo this text back (hello test)")
     parser.add_argument("--out", default="", help="write the result JSON to this path")
@@ -134,8 +149,10 @@ def main(argv: list[str]) -> int:
         result = cmd_hello(args)
     elif args.generate:
         result = cmd_generate(args)
+    elif args.audit_isbn:
+        result = cmd_audit_isbn(args)
     else:
-        result = {"ok": False, "error": "no command given (try --version, --hello or --generate)"}
+        result = {"ok": False, "error": "no command given (try --version, --hello, --generate or --audit-isbn)"}
 
     if args.out:
         try:
