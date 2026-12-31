@@ -48,12 +48,22 @@ export const zhCn: Record<MessageKey, string> = {
 	'settings.calibre.downloadDesc':
 		'Calibre 是免费开源软件，安装包约 {size} MB。请自行运行安装程序（插件不会自动安装），装好后点「自动检测」。',
 	'settings.calibre.download': '下载安装包…',
+	'settings.calibre.downloadSite': '下载 Calibre',
 	'settings.calibre.openSite': '打开官网下载页',
 	'settings.calibre.sizeUnknown': '未知',
 	'settings.calibre.installSteps':
 		'1. 运行安装包，保持默认选项；\n2. 回到这里点「自动检测」；\n3. 如果装在别的位置，把路径填到上面。',
 
 	// ------------------------------------------------------------ 设置：插件文件夹
+	'settings.koodo.heading': 'Koodo Reader',
+	'settings.koodo.dir.name': 'Koodo 数据目录',
+	'settings.koodo.dir.desc':
+		'里面包含 config/、book/、cover/ 的那一层（不是 config 这一层）。只读打开，Koodo 开着也能读。留空 = 不读取 Koodo，bookshelves / status / reading_progress / koodo 占位符输出为空。',
+	'settings.koodo.dir.placeholder': '例如 F:////MINE////Koodo Reader',
+	'settings.koodo.found': '数据正常：{path}',
+	'settings.koodo.notFound': '这个目录下没找到 config/books.db。',
+	'settings.koodo.notSet': '未设置：bookshelves / status / reading_progress / koodo 占位符会输出为空。',
+
 	'settings.workspace.heading': '插件文件夹与数据',
 	'settings.workspace.name': '插件文件夹（库内）',
 	'settings.workspace.desc':
@@ -71,7 +81,7 @@ export const zhCn: Record<MessageKey, string> = {
 	'settings.paths.heading': '书库与输出',
 	'settings.library.name': '总书库目录',
 	'settings.library.desc':
-		'每行一个目录。可以写绝对路径（库外也行）或库内相对路径；会递归扫描子文件夹，跳过 .obsidian 和 .trash。',
+		'每行一个目录。可以写绝对路径（库外也行）或库内相对路径；会递归扫描子文件夹，以 . 开头的隐藏目录（配置目录、回收站）自动跳过。',
 	'settings.library.placeholder': 'F:\\书\n或 Books/收件箱',
 	'settings.library.status': '{total} 个目录中 {valid} 个存在',
 	'settings.library.statusNone': '还没有设置书库目录。加一个，插件才知道去哪里找电子书。',
@@ -157,12 +167,12 @@ export const zhCn: Record<MessageKey, string> = {
 	'settings.backup.desc': '重写时把旧卡另存为 `xxx.md.bak-时间`。',
 	'settings.preserve.name': '重写时原样保留的字段',
 	'settings.preserve.desc':
-		'逗号分隔，例如 collections, status, book_begin, book_end。这些字段有值时直接搬旧卡原文。',
+		'逗号分隔，例如 book_begin, book_end。这些字段有值时直接搬旧卡原文；由模板或 Koodo 自动填充的字段不建议放这里。',
 	'settings.recursive.name': '递归扫描子文件夹',
 	'settings.recursive.desc': '关闭后只看书库目录第一层。',
 	'settings.exclude.name': '排除目录',
 	'settings.exclude.desc': '每行一个目录名（不是路径）；这些名字的文件夹在扫描时跳过。',
-	'settings.exclude.placeholder': '@eaDir\n.obsidian\n.trash\ntemp',
+	'settings.exclude.placeholder': '@eaDir\ntemp',
 
 	'generate.title': '生成本地明细页（不联网）',
 	'generate.info.library': '书库目录：{total} 个，{valid} 个存在',

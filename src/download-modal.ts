@@ -157,13 +157,13 @@ export class CalibreDownloadModal extends Modal {
 		this.downloading = true;
 		this.downloadBtn?.setDisabled(true);
 		if (this.progressWrap) this.progressWrap.toggle(true);
-		if (this.progressBar) this.progressBar.style.width = '0%';
+		if (this.progressBar) this.progressBar.style.setProperty('--bm-progress', '0%');
 		this.setStatus(this.t('download.starting'));
 		try {
 			const saved = await downloadInstaller(info, folder, (p) => {
 				const total = p.total || info.size || 0;
 				const pct = total > 0 ? Math.min(100, Math.round((p.received / total) * 100)) : 0;
-				if (this.progressBar) this.progressBar.style.width = `${pct}%`;
+				if (this.progressBar) this.progressBar.style.setProperty('--bm-progress', `${pct}%`);
 				if (p.total > 0) {
 					this.setStatus(
 						this.t('download.progress', {
@@ -175,7 +175,7 @@ export class CalibreDownloadModal extends Modal {
 					);
 				}
 			});
-			if (this.progressBar) this.progressBar.style.width = '100%';
+			if (this.progressBar) this.progressBar.style.setProperty('--bm-progress', '100%');
 			this.setStatus(this.t('download.done', { path: saved }));
 		} catch (e: any) {
 			this.setStatus(this.t('download.failed', { msg: (e && e.message) || String(e) }), true);

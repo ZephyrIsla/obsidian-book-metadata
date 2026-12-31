@@ -50,6 +50,8 @@ export interface GenerateSummary {
 	renamed: number;
 	no_isbn: number;
 	orphans: number;
+	koodo_available?: boolean;
+	koodo_matched?: number;
 	report?: string;
 	failed_items?: string[];
 }
@@ -248,6 +250,7 @@ export default class BookMetadataPlugin extends Plugin {
 			isbn_map: paths.isbnMapFile,
 			state: paths.stateFile,
 			reports_dir: paths.reportsDir,
+			koodo_dir: this.settings.koodoDir || '',
 			strategy,
 			backup_before_overwrite: this.settings.backupBeforeOverwrite,
 			recursive: this.settings.recursive,

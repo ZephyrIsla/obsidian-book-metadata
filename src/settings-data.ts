@@ -17,13 +17,15 @@ export const WORKSPACE_SUBDIRS = {
 export type ExistingStrategy = 'cover_only' | 'overwrite' | 'skip';
 
 export const DEFAULT_FILENAME_TEMPLATE = '{title}({author})';
-export const DEFAULT_PRESERVE_FIELDS = ['collections', 'status', 'book_begin', 'book_end'];
-export const DEFAULT_EXCLUDE_DIRS = ['@eaDir', '.obsidian', '.trash', 'temp'];
+export const DEFAULT_PRESERVE_FIELDS = ['book_begin', 'book_end'];
+export const DEFAULT_EXCLUDE_DIRS = ['@eaDir', 'temp'];
 
 export interface BookMetaSettings {
 	language: LanguageSetting;
 	/** Calibre 可执行文件或安装目录；空 = 自动检测 */
 	calibrePath: string;
+	/** Koodo Reader 数据目录（包含 config/、book/、cover/ 的那一层）；空 = 不读取 Koodo */
+	koodoDir: string;
 	/** 库内相对路径：模板与全部数据都放这个文件夹；设置里可移动 */
 	workspaceDir: string;
 	/** 库内相对路径：生成的书籍明细页 */
@@ -53,6 +55,7 @@ export interface BookMetaSettings {
 export const DEFAULT_SETTINGS: BookMetaSettings = {
 	language: 'auto',
 	calibrePath: '',
+	koodoDir: '',
 	workspaceDir: DEFAULT_WORKSPACE_DIR,
 	outDir: DEFAULT_OUT_DIR,
 	libraryDirs: [],
@@ -91,7 +94,8 @@ export function normalizeVaultRelative(input: unknown): string | null {
 		.filter((s) => s && s !== '.');
 	if (!parts.length) return null;
 	for (const part of parts) {
-		if (part === '..' || part === '.obsidian' || part === '.trash') return null;
+		// 不允许 .. 和任何以 . 开头的隐藏目录（含用户的配置目录、回收站）
+		if (part === '..' || part.startsWith('.')) return null;
 	}
 	return parts.join('/');
 }
@@ -166,6 +170,7 @@ export function normalizeSettings(raw: any): BookMetaSettings {
 	return {
 		language: lang,
 		calibrePath: stripQuotes(r.calibrePath),
+		koodoDir: stripQuotes(r.koodoDir),
 		workspaceDir,
 		outDir,
 		libraryDirs,

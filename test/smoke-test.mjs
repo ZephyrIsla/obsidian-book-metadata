@@ -191,7 +191,8 @@ async function main() {
 	const genCfg = plugin.buildEngineConfig('overwrite', 3);
 	ok(genCfg.strategy === 'overwrite' && genCfg.limit === 3, 'engine config strategy/limit');
 	ok(genCfg.filename_template === '{title}' && genCfg.keep_bilingual_title === true, 'engine config naming fields');
-	ok(Array.isArray(genCfg.preserve_fields) && genCfg.preserve_fields.includes('collections'), 'engine config preserve fields');
+	ok(Array.isArray(genCfg.preserve_fields) && genCfg.preserve_fields.includes('book_begin') && !genCfg.preserve_fields.includes('collections'), 'engine config preserve fields (template-driven, no hardcoded collections)');
+	ok(genCfg.koodo_dir === '', 'engine config koodo_dir empty by default');
 	const emptyRun = await plugin.generateLocal({ strategy: 'overwrite', limit: 1 });
 	ok(emptyRun.ok === true && emptyRun.summary.total === 0, 'generateLocal with empty library returns total 0');
 

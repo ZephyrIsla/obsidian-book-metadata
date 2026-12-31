@@ -5,6 +5,7 @@ import { MIN_CALIBRE_VERSION, versionAtLeast } from './bridge';
 import { probeInstaller } from './calibre-download';
 import { CalibreDownloadModal } from './download-modal';
 import { LocalGenerateModal } from './generate-modal';
+import { detectKoodoDir, koodoDirLooksValid, normalizeKoodoDir } from './koodo';
 import type { LanguageSetting, MessageKey } from './i18n';
 import {
 	DEFAULT_FILENAME_TEMPLATE,
@@ -153,6 +154,11 @@ export class BookMetadataSettingTab extends PluginSettingTab {
 						await refreshCalibre();
 					})();
 				});
+			})
+			.addButton((btn) => {
+				btn.setButtonText(t('settings.calibre.downloadSite')).onClick(() => {
+					window.open(CALIBRE_DOWNLOAD_PAGE[plugin.locale] || CALIBRE_DOWNLOAD_PAGE.en, '_blank');
+				});
 			});
 
 		calibreStatusEl = containerEl.createDiv({ cls: 'bm-status' });
@@ -180,6 +186,53 @@ export class BookMetadataSettingTab extends PluginSettingTab {
 			});
 		checkEl = containerEl.createDiv({ cls: 'bm-pre' });
 		checkEl.toggle(false);
+
+		// ------------------------------------------------------------ Koodo Reader
+		new Setting(containerEl).setName(t('settings.koodo.heading')).setHeading();
+		let koodoText: TextComponent | null = null;
+		const koodoStatusEl = containerEl.createDiv({ cls: 'bm-status' });
+		const updateKoodoStatus = (): void => {
+			const dir = normalizeKoodoDir(s.koodoDir);
+			koodoStatusEl.removeClass('bm-ok', 'bm-err');
+			if (!dir) {
+				koodoStatusEl.setText(t('settings.koodo.notSet'));
+				return;
+			}
+			if (koodoDirLooksValid(dir)) {
+				koodoStatusEl.setText(t('settings.koodo.found', { path: dir }));
+				koodoStatusEl.addClass('bm-ok');
+			} else {
+				koodoStatusEl.setText(t('settings.koodo.notFound'));
+				koodoStatusEl.addClass('bm-err');
+			}
+		};
+		new Setting(containerEl)
+			.setName(t('settings.koodo.dir.name'))
+			.setDesc(t('settings.koodo.dir.desc'))
+			.addText((text) => {
+				koodoText = text;
+				text
+					.setPlaceholder(t('settings.koodo.dir.placeholder'))
+					.setValue(s.koodoDir)
+					.onChange(async (v) => {
+						s.koodoDir = v.trim();
+						await plugin.saveSettings();
+						updateKoodoStatus();
+					});
+			})
+			.addButton((btn) => {
+				btn.setButtonText(t('settings.detect')).onClick(() => {
+					const found = detectKoodoDir(s.koodoDir);
+					if (found) {
+						s.koodoDir = found;
+						koodoText?.setValue(found);
+						void plugin.saveSettings();
+					}
+					updateKoodoStatus();
+				});
+			});
+		containerEl.appendChild(koodoStatusEl);
+		updateKoodoStatus();
 
 		// ------------------------------------------------------------ 插件文件夹
 		new Setting(containerEl).setName(t('settings.workspace.heading')).setHeading();

@@ -1,16 +1,18 @@
 ---
 book: []
+koodo: {{y.koodo}}
 title: {{y.title}}
 original_title: {{y.original_title}}
-author: {{y.authors}}
-translator: {{y.translator}}
-collections: []
+authors: {{y.authors}}
+translators: {{y.translators}}
+bookshelves: {{y.bookshelves}}
 status: {{y.status}}
-book_begin: 
-book_end: 
+reading_progress: {{y.reading_progress}}
+book_begin:
+book_end:
 series: {{y.series}}
 description: {{y.description}}
-book_tags: {{y.subjects}}
+book_tags: {{y.book_tags}}
 publisher: {{y.publisher}}
 year: {{y.year}}
 language: {{y.language}}
@@ -22,14 +24,10 @@ cover: {{y.cover}}
 
 {{book_links}}
 
-{{cover_embed}}
 ## Author Bio
 
 {{author_bio}}
 
-## Content Introduction
+## Introduction
 
 {{description}}
-
-
-

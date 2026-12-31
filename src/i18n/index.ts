@@ -25,7 +25,7 @@ export function resolveLocale(setting: LanguageSetting): Locale {
 	}
 	if (!lang) {
 		try {
-			lang = window.localStorage.getItem('language') || navigator.language || '';
+			lang = navigator.language || '';
 		} catch (e) {
 			// ignore
 		}

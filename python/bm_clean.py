@@ -39,6 +39,11 @@ class Book:
     cover_ext: str = ""
     cover_from: str = ""
     enriched: str = ""
+    # Koodo Reader 提供的字段（没设置/没对上时保持空）
+    bookshelves: list[str] = field(default_factory=list)
+    koodo_status: str = ""
+    koodo_url: str = ""
+    reading_progress: str = ""
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -191,6 +196,19 @@ def y_num(value) -> str:
         return str(n) if n > 0 else '""'
     except Exception:  # noqa: BLE001
         return '""'
+
+
+def y_plain_number(value) -> str:
+    """不强制加引号的数字：阅读进度这种 0 / 0.22 / 100 用；空值写 "". """
+    if value is None or str(value).strip() == "":
+        return '""'
+    try:
+        f = float(value)
+    except Exception:  # noqa: BLE001
+        return '""'
+    if abs(f - round(f)) < 1e-9:
+        return str(int(round(f)))
+    return f"{f:.2f}".rstrip("0").rstrip(".")
 
 
 _NAT_PREFIX = re.compile(
@@ -672,7 +690,6 @@ def note_target(cfg: dict, book: "Book", pats: list) -> Path:
         "author": author,
         "year": book.year,
         "format": book.fmt,
-        "collections": "",
     }
     name = cfg.get("filename_template") or "{title}"
     for k, v in values.items():
@@ -708,6 +725,24 @@ def write_note(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+_NESTED_PLACEHOLDER = re.compile(
+    r"^([A-Za-z_][\w-]*):[ \t]*\r?\n[ \t]+[\"']?\{\{?\s*([A-Za-z_][\w.]*)\s*\}\}?[\"']?:[ \t]*$",
+    re.M,
+)
+
+
+def normalize_template(tpl: str) -> str:
+    """把模板里 `key:` + 缩进的 `"{ y.x }":` 这种嵌套写法摊平成 `key: {{y.x}}`。
+
+    用户模板可能沿用旧式嵌套映射；摊平后 Obsidian 属性才是标量而不是对象。
+    占位符本身允许 `{{y.x}}` / `{ y.x }` 等写法，由 render 的替换统一处理。
+    """
+    def repl(m):
+        return m.group(1) + ": {{" + m.group(2) + "}}"
+
+    return _NESTED_PLACEHOLDER.sub(repl, tpl)
+
+
 def split_template(tpl: str) -> tuple[str, str]:
     t = tpl.lstrip("\ufeff")
     m = _FM_RE.match(t)
@@ -718,7 +753,7 @@ def split_template(tpl: str) -> tuple[str, str]:
 
 def render_note(cfg: dict, book: "Book", tpl: str, cover_link: str, file_name: str,
                 embed: str = "") -> str:
-    fm_tpl, body_tpl = split_template(tpl)
+    fm_tpl, body_tpl = split_template(normalize_template(tpl))
     ccfg = cfg.get("cover") or {}
     lang = language_for(book, cfg)
     pats_ = clean_patterns(cfg)
@@ -728,23 +763,36 @@ def render_note(cfg: dict, book: "Book", tpl: str, cover_link: str, file_name: s
     else:
         fm_title = fm_title_for(book, cfg, pats_)
 
+    # 命名规则：标量用单数、列表用复数；series 单复同形。旧占位符名保留为别名。
+    y_list_authors = y_list(book.authors)
+    y_list_translators = y_list(book.translator)
+    y_list_shelves = y_list(book.bookshelves)
+    y_list_tags = y_list(book.subjects)
     y = {
         "title": y_scalar(fm_title),
-        "authors": y_list(book.authors),
+        "authors": y_list_authors,
         "publisher": y_scalar(book.publisher),
         "year": y_num(book.year),
         "language": y_scalar(lang),
         "isbn": y_scalar(book.isbn),
-        "subjects": y_list(book.subjects),
+        "book_tags": y_list_tags,
         "series": y_list([book.series] if book.series else []),
         "original_title": y_scalar(book.original_title),
-        "translator": y_list(book.translator),
-        "status": y_scalar(cfg.get("default_status", "")),
+        "translators": y_list_translators,
+        "bookshelves": y_list_shelves,
+        "status": y_scalar(book.koodo_status),
+        "reading_progress": y_plain_number(book.reading_progress),
+        "koodo": y_scalar(book.koodo_url),
         "cover": y_link(cover_link),
         "file_name": file_name,
         "description": y_block(book.description),
         "format": y_scalar(book.fmt),
         "pages": y_num(book.pages),
+        # 旧写法别名（模板沿用旧名也能渲染）
+        "subjects": y_list_tags,
+        "translator": y_list_translators,
+        "bookshelfs": y_list_shelves,
+        "author": y_list_authors,
     }
     plain = {
         "title": book.title,
@@ -755,10 +803,14 @@ def render_note(cfg: dict, book: "Book", tpl: str, cover_link: str, file_name: s
         "year": book.year or "—",
         "isbn": book.isbn or "—",
         "language": lang or "—",
-        "subjects": "、".join(book.subjects) or "—",
+        "book_tags": "、".join(book.subjects) or "—",
         "original_title": book.original_title or "",
-        "translator": "、".join(book.translator) or "",
+        "translators": "、".join(book.translator) or "",
         "series": book.series or "",
+        "bookshelves": "、".join(book.bookshelves) or "",
+        "status": book.koodo_status or "",
+        "reading_progress": book.reading_progress or "",
+        "koodo": book.koodo_url or "",
         "author_bio": book.author_bio or "",
         "book_links": build_book_links(book),
         "pages": str(book.pages) if book.pages else "—",
@@ -768,22 +820,24 @@ def render_note(cfg: dict, book: "Book", tpl: str, cover_link: str, file_name: s
         "cover_embed": embed_link(cover_link, embed or str(ccfg.get("embed_size") or "")),
         "file_name": file_name,
         "added": dt.date.today().isoformat(),
+        # 旧写法别名
+        "subjects": "、".join(book.subjects) or "—",
+        "translator": "、".join(book.translator) or "",
+        "bookshelfs": "、".join(book.bookshelves) or "",
     }
 
     def sub(text: str, mapping: dict[str, str], prefix: str = "") -> str:
+        """替换占位符：支持 {{y.x}}、{{ y.x }}、{ y.x }、{y.x} 四种写法。"""
         for k, v in mapping.items():
-            text = text.replace("{{" + prefix + k + "}}", str(v))
+            key = prefix + k
+            pat = re.compile(r"\{\{\s*" + re.escape(key) + r"\s*\}\}|\{\s*" + re.escape(key) + r"\s*\}")
+            text = pat.sub(lambda _m, _v=str(v): _v, text)
         return re.sub(r"\{\{[a-zA-Z_.]+\}\}", "", text)
 
     fm_map = {("y." + k): v for k, v in y.items()}
     fm_map["file_name"] = file_name
     fm_map["title_plain"] = book.title
     fm_out = sub(fm_tpl, fm_map, "")
-    for k, v in (cfg.get("extra_frontmatter") or {}).items():
-        fm_out = fm_out.rstrip() + "\n" + f"{k}: {y_scalar(v)}"
-    if cfg.get("default_collections"):
-        fm_out = re.sub(r"^collections:.*$", "collections: " + y_list(cfg["default_collections"]),
-                        fm_out, flags=re.M)
     fm_out = repair_yaml_block(fm_out)
 
     body_out = sub(body_tpl, plain)
@@ -827,11 +881,17 @@ def fm_block(text: str, key: str) -> str:
     return mm.group(0) if mm else ""
 
 
+def _is_unfilled_placeholder(value: str) -> bool:
+    """旧卡里没渲染出来的占位符（`{ y.x }` / `{{y.x}}`）当空值，不把脏文本搬回来。"""
+    return bool(re.search(r"\{\{|\{\s*y\.[A-Za-z_]", value or ""))
+
+
 def apply_preserved(new_text: str, old_text: str, keys: list[str]) -> str:
     """重写卡片时把用户手填的字段原样搬回去（collections / status 等）。"""
     for key in keys or []:
         block = fm_block(old_text, key)
-        if not block or not block.split(":", 1)[-1].strip():
+        old_val = block.split(":", 1)[-1].strip() if block else ""
+        if not block or not old_val or _is_unfilled_placeholder(old_val):
             continue
         pat = re.compile(rf"^{re.escape(key)}:(.*(?:\n[ \t]+\S.*)*)", re.M)
         if pat.search(new_text):
@@ -850,18 +910,24 @@ def keep_old_when_empty(new_text: str, old_text: str) -> str:
     """重写后如果某个字段变空了，就把旧值补回来（避免手填的 ISBN/出版社被抹掉）。"""
     if not old_text:
         return new_text
+    # 这些字段由模板 / Koodo 决定新值，为空时不要拿旧卡的值回填
+    skip_keys = ("book", "cover", "title",
+                 "authors", "translators", "bookshelves", "book_tags", "status",
+                 "reading_progress", "koodo",
+                 # 旧字段名（旧模板遗留）
+                 "author", "translator", "bookshelfs", "subjects")
     for key in fm_keys(old_text):
-        if key in ("book", "cover", "title"):
+        if key in skip_keys:
             continue
         old_block = fm_block(old_text, key)
         if not old_block:
             continue
         old_val = old_block.split(":", 1)[-1].strip()
-        if not old_val or old_val in ('""', "''", "[]"):
+        if not old_val or old_val in ('""', "''", "[]") or _is_unfilled_placeholder(old_val):
             continue
         new_block = fm_block(new_text, key)
         if not new_block:
-            new_text = re.sub(r"^---$", lambda _m: "---\n" + old_block, new_text, count=1, flags=re.M)
+            # 模板里没有这个字段 → 遵循模板，不把旧字段塞回去（要保留请写进 preserve_fields）
             continue
         new_val = new_block.split(":", 1)[-1].strip()
         if new_val in ('""', "''", "[]", ""):
@@ -881,7 +947,7 @@ def append_old_body(new_text: str, old_text: str) -> str:
         return new_text
     body = old_text[m.end():]
     new_lines = {ln.strip() for ln in new_text.splitlines() if ln.strip()}
-    boiler_heads = {"## Links", "## Author Bio", "## Content Introduction"}
+    boiler_heads = {"## Links", "## Author Bio", "## Content Introduction", "## Introduction"}
     kept = []
     for line in body.splitlines():
         s_ = line.strip()

@@ -5,6 +5,7 @@ import kernelSrc from 'virtual:python:bookmeta.py';
 import protoSrc from 'virtual:python:bm_proto.py';
 import cleanSrc from 'virtual:python:bm_clean.py';
 import engineSrc from 'virtual:python:bm_engine.py';
+import koodoSrc from 'virtual:python:bm_koodo.py';
 
 export interface ScriptPaths {
 	/** 释放目录（含内容 hash，升级后自动换新） */
@@ -20,6 +21,7 @@ const SOURCES: Record<string, string> = {
 	'bm_proto.py': protoSrc,
 	'bm_clean.py': cleanSrc,
 	'bm_engine.py': engineSrc,
+	'bm_koodo.py': koodoSrc,
 };
 
 /** 所有 Python 文件的内容指纹：内容一变，hash 就变。 */

@@ -109,7 +109,7 @@
 
 .bm-download-bar {
 	height: 100%;
-	width: 0;
+	width: var(--bm-progress, 0%);
 	background: var(--interactive-accent);
 	transition: width 0.15s ease;
 }

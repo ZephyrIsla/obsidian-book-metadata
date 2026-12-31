@@ -46,6 +46,7 @@ from bm_clean import (
     safe_name,
     write_note,
 )
+from bm_koodo import KoodoContext
 from bm_proto import log, progress
 
 # ---------------------------------------------------------------------------
@@ -61,6 +62,7 @@ ENGINE_DEFAULTS: dict = {
     "isbn_map": "",
     "state": "",
     "reports_dir": "",
+    "koodo_dir": "",
     "strategy": "cover_only",            # cover_only / overwrite / skip
     "backup_before_overwrite": True,
     "recursive": True,
@@ -70,13 +72,10 @@ ENGINE_DEFAULTS: dict = {
     "folder_template": "",
     "keep_bilingual_title": True,
     "author_from_filename": True,
-    "preserve_fields": ["collections", "status", "book_begin", "book_end"],
+    "preserve_fields": ["book_begin", "book_end"],
     "overwrite_keep_old_when_empty": True,
     "overwrite_preserve_body": True,
     "frontmatter_title_from": "filename",
-    "default_status": "",
-    "default_collections": [],
-    "extra_frontmatter": {},
     "language_map": {},
     "cover": {"width": 1200, "quality": 82, "format": "jpeg", "embed_size": "480"},
     "pdf": {"isbn_scan_pages": 3},
@@ -184,7 +183,7 @@ def collect(cfg: dict) -> list[Path]:
                 try:
                     if not p.is_file() or p.suffix.lower() not in exts:
                         continue
-                    if any(part.lower() in skip_dirs for part in p.parts):
+                    if any(part.lower() in skip_dirs or part.startswith(".") for part in p.parts):
                         continue
                     out.append(p)
                 except OSError:
@@ -696,6 +695,17 @@ def run_generate(raw_cfg: dict) -> dict:
     if isbn_map:
         log(f"ISBN 映射表：{len(isbn_map)} 条")
 
+    # Koodo Reader：只读；没填目录 / 目录无效 / 没这本书时占位符输出为空
+    koodo_dir = str(cfg.get("koodo_dir") or "").strip()
+    kctx = KoodoContext(koodo_dir) if koodo_dir else None
+    if kctx and kctx.available:
+        log(f"Koodo：已读取 {kctx.book_count} 本书（只读）")
+    elif koodo_dir:
+        log(f"[!] Koodo 目录不可用（{kctx.reason if kctx else 'error'}），相关占位符留空",
+            level="warn")
+    else:
+        log("Koodo：未设置数据目录，bookshelves / status / reading_progress / koodo 留空")
+
     state_path = Path(cfg.get("state") or "")
     state: dict = {"version": 1, "books": {}}
     if str(state_path) and state_path.exists():
@@ -720,6 +730,7 @@ def run_generate(raw_cfg: dict) -> dict:
     skipped: list = []
     failed: list = []
     renamed: list = []
+    koodo_matched = 0
     no_isbn_titles: list[str] = []
     isbn_src_rows: list[tuple[str, str, str]] = []
     isbn_conflicts: list[tuple[str, str, str, str, str]] = []
@@ -744,6 +755,16 @@ def run_generate(raw_cfg: dict) -> dict:
                 book.notes.append("ISBN 取自 isbn_map")
             elif book.isbn_src == "卡片手填":
                 book.notes.append("ISBN 取自卡片（兜底）")
+
+            # Koodo Reader 数据：bookshelves / status / reading_progress / koodo
+            if kctx and kctx.available:
+                kinfo = kctx.lookup(book, path, cfg, pats)
+                if kinfo:
+                    book.bookshelves = kinfo.get("shelves") or []
+                    book.koodo_status = kinfo.get("status") or ""
+                    book.reading_progress = kinfo.get("progress_text") or ""
+                    book.koodo_url = kinfo.get("url") or ""
+                    koodo_matched += 1
 
             if note and note.exists() and strategy == "skip":
                 skipped.append((path, note.name, "已有卡片"))
@@ -922,6 +943,8 @@ def run_generate(raw_cfg: dict) -> dict:
         "renamed": len(renamed),
         "no_isbn": len(no_isbn_titles),
         "orphans": len(orphans),
+        "koodo_available": bool(kctx and kctx.available),
+        "koodo_matched": koodo_matched,
         "report": report_path,
         "failed_items": [f"{p.name}: {e}" for p, e in failed[:10]],
     }
@@ -929,6 +952,8 @@ def run_generate(raw_cfg: dict) -> dict:
     log(f"完成：新建 {new_n} 篇，重写 {rewrite_n} 篇，补封面 {len(cover_added)} 篇，"
         f"跳过 {len(skipped)} 篇，失败 {len(failed)} 篇"
         + (f"，改名 {len(renamed)} 篇" if renamed else ""))
+    if kctx and kctx.available:
+        log(f"Koodo 匹配：{koodo_matched}/{total} 本")
     if orphans:
         log(f"[!] 有 {len(orphans)} 篇卡片没对上源文件（报告末尾列出）", level="warn")
     if report_path:

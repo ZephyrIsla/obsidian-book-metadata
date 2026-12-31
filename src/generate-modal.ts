@@ -175,7 +175,7 @@ export class LocalGenerateModal extends Modal {
 			this.logEl.toggle(false);
 		}
 		this.progressWrap?.toggle(true);
-		if (this.progressBar) this.progressBar.style.width = '0%';
+		if (this.progressBar) this.progressBar.style.setProperty('--bm-progress', '0%');
 		this.setStatus(this.t('generate.running'));
 		this.setRunning(true);
 		const controller = new AbortController();
@@ -190,7 +190,7 @@ export class LocalGenerateModal extends Modal {
 				},
 				onProgress: (p) => {
 					const pct = p.total ? Math.min(100, Math.round((p.current / p.total) * 100)) : 0;
-					if (this.progressBar) this.progressBar.style.width = `${pct}%`;
+					if (this.progressBar) this.progressBar.style.setProperty('--bm-progress', `${pct}%`);
 					this.setStatus(
 						this.t('generate.progress', {
 							current: p.current,
@@ -207,7 +207,7 @@ export class LocalGenerateModal extends Modal {
 				if (this.progressWrap) this.progressWrap.toggle(false);
 				return;
 			}
-			if (this.progressBar) this.progressBar.style.width = '100%';
+			if (this.progressBar) this.progressBar.style.setProperty('--bm-progress', '100%');
 			this.setStatus(
 				this.t('generate.finished', {
 					new: s.new,

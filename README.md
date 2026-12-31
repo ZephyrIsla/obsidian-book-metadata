@@ -9,7 +9,7 @@
 
 - **源码构建**：TypeScript + esbuild → `main.js`（`npm run build`），`npm run dev` 监听改动。
 - **中英双语**：简体中文 / English（「自动」跟随 Obsidian 界面语言）。命令、设置、通知、弹窗文案都走词条表。
-- **Calibre 运行时**：自动探测 `calibre-debug`（Windows / macOS / Linux 与 `PATH`），最低版本 `6.0.0`，可手动填路径；找不到时设置页给出下载卡片（安装包大小、可选保存文件夹的下载弹窗、官网链接、安装步骤），只保存安装包，**绝不自动安装或运行**。
+- **Calibre 运行时**：自动探测 `calibre-debug`（Windows / macOS / Linux 与 `PATH`），最低版本 `6.0.0`，可手动填路径，路径旁边有「下载 Calibre」按钮；找不到时设置页给出下载卡片（安装包大小、可选保存文件夹的下载弹窗、官网链接、安装步骤），只保存安装包，**绝不自动安装或运行**。
 - **Python 内核内嵌**：`python/*.py` 在构建时嵌进 `main.js`，运行时按内容 hash 释放到 `<插件目录>/scripts/<hash>/`，旧 hash 目录自动清理。
 - **调用封装**：`execFile('calibre-debug', ['-e', 内核, '--', ...])`，不走 shell；UTF-8、超时、非零退出、stderr 统一成错误；Python 用 JSON 行回传日志 / 进度 / 结果；支持中途停止。
 - **插件文件夹**：首次加载在库根目录创建 `<vault>/Book Metadata/`（`template.md`、`state.json`、`isbn_map.json`、`reports/`、`lists/`、`tables/`）；模板随插件释放且**永不覆盖**；设置里可整体移动该文件夹，模板与数据一起走。
@@ -18,10 +18,11 @@
   - 取字段：用 Calibre 读 title / authors / publisher / pubdate / languages / isbn / tags / series / comments 与封面（`cover_data`，Pillow 缩到宽 ≤1200、JPEG 质量 82）；PDF 用 `pdfinfo` 取页数、`pdftotext` 扫前几页抓 ISBN；Calibre 漏读的 EPUB ISBN / 日期用标准库读 OPF 兜底。
   - 清洗管道（从脚本版迁移）：站点后缀、Calibre `--` 段、长括号 / 营销括号、作者括号、空括号 / 重复括号 / 尾部句点、冒号丢失补救；标题不可信 → 用文件名；作者缺失或「未知」→ 从文件名括号取；文件名里 `中文 = English` 的双语书名可在设置里选择保留或只留中文。
   - 封面：写到封面目录（默认 `<插件文件夹>/book_covers`），正文 `![[路径|宽x高]]` 按最长边 480 等比，frontmatter `cover: "[[路径]]"` 只放路径、不带尺寸。
-  - 模板：`{{y.x}}` 前言占位符 + `{{x}}` 正文占位符（`book_links`、`cover_embed`、`author_bio`、`description` 等）；重写时 `preserve_fields`（默认 `collections / status / book_begin / book_end`）原样保留、空字段回填旧值、正文里手写内容保留且不重复追加；旧名与新名不同则自动改名。
+  - 模板：完全跟随用户模板，不写死字段（`{{y.x}}` 前言占位符 + `{{x}}` 正文占位符，支持 `{{y.x}}` / `{ y.x }` 写法与嵌套映射自动摊平）；重写时 `preserve_fields`（默认 `book_begin / book_end`）原样保留、空字段回填旧值、正文里手写内容保留且不重复追加；旧名与新名不同则自动改名。字段说明见下文「模板字段」。
+  - Koodo Reader 联动（只读，设置里填数据目录后生效）：`bookshelves`（书架）、`status`（`unread` / `reading` / `finished`）、`reading_progress`（0–100）、`koodo`（`koodo-reader://open-book?bookKey=…`）。不填目录或没匹配上时这几个占位符输出为空；**不会静默扫描**，只在点「自动检测」时检查常见位置。
   - 写卡策略：`只补封面` / `按模板重写` / `跳过已有卡片`；重写前可备份（`xxx.md.bak-时间`）；每次运行统计新建 / 重写 / 改名 / 补封面 / 跳过 / 失败 / 孤立卡片。
   - 报告：每次生成一个 `reports/书卡报告-年月日-时分秒.md`，含汇总、ISBN 来源统计（`isbn_map.json` / 元数据 / 卡片手填 / 没有）、被换掉的 ISBN 对比、新建 / 重写 / 跳过 / 失败 / 没有 ISBN 清单。
-- **界面**：设置页（语言、Calibre、插件文件夹、书库目录、输出目录、模板、封面目录、已有卡片策略、文件名模板、双语书名、备份、保留字段、递归、排除目录、环境自检）；「生成本地明细页」弹窗（选项、进度条、实时日志、停止按钮、打开报告文件夹）；命令面板命令。
+- **界面**：设置页（语言、Calibre、Koodo Reader 数据目录、插件文件夹、书库目录、输出目录、模板、封面目录、已有卡片策略、文件名模板、双语书名、备份、保留字段、递归、排除目录、环境自检）；「生成本地明细页」弹窗（选项、进度条、实时日志、停止按钮、打开报告文件夹）；命令面板命令。
 
 ## 工程结构
 
@@ -41,12 +42,14 @@ obsidian-plugin/                 # 本仓库根目录（插件根）
 │   ├── bridge.ts                # Calibre 探测 + execFile 封装 + JSON 行协议 + 取消
 │   ├── workspace.ts             # 插件文件夹：模板释放、数据骨架、整体移动
 │   ├── calibre-download.ts      # 探测安装包大小 + 下载（不安装）
-│   └── download-modal.ts        # 下载弹窗
+│   ├── download-modal.ts        # 下载弹窗
+│   └── koodo.ts                 # Koodo 数据目录校验与（手动触发的）检测
 ├── python/
 │   ├── bookmeta.py              # 内核入口（--version / --hello / --generate）
 │   ├── bm_proto.py              # stdout JSON 行协议（log / progress / result）
 │   ├── bm_clean.py              # 清洗、命名、YAML、模板渲染（纯标准库）
-│   └── bm_engine.py             # Calibre 元数据/封面解析、扫描、写卡、报告（本地不联网）
+│   ├── bm_engine.py             # Calibre 元数据/封面解析、扫描、写卡、报告（本地不联网）
+│   └── bm_koodo.py              # Koodo Reader 只读索引（books.db + 配置，匹配 md5/路径/书名）
 ├── templates/
 │   └── template.md              # 示例明细页模板
 └── test/
@@ -65,6 +68,36 @@ npm run smoke      # 用构建出的 main.js 跑冒烟测试
 ```
 
 在库里试用：把 `main.js`、`manifest.json`、`styles.css` 复制到 `<vault>/.obsidian/plugins/book-metadata/`，在 Obsidian 的第三方插件设置里启用 **Book Metadata**。
+
+## 模板字段
+
+命名规则：**标量（单个值）用单数，列表（多个值）用复数**；`series` 英文单复同形，保持原样。
+
+| 字段 | 类型 | 占位符 | 说明 |
+| --- | --- | --- | --- |
+| `book` | 列表 | — | 原书文件链接（预留） |
+| `koodo` | 文本 | `{{y.koodo}}` | Koodo 跳转链接 `koodo-reader://open-book?bookKey=…` |
+| `title` | 文本 | `{{y.title}}` | 书名（清洗后；默认取文件名派生的标题） |
+| `original_title` | 文本 | `{{y.original_title}}` | 原作名 |
+| `authors` | 列表 | `{{y.authors}}` | 作者 |
+| `translators` | 列表 | `{{y.translators}}` | 译者 |
+| `bookshelves` | 列表 | `{{y.bookshelves}}` | Koodo 书架 |
+| `status` | 文本 | `{{y.status}}` | 阅读状态（Koodo：`unread` / `reading` / `finished`） |
+| `reading_progress` | 数字 | `{{y.reading_progress}}` | 阅读进度（0–100，未读为 `0`） |
+| `book_begin` / `book_end` | 文本 | — | 手写预留，默认在 `preserve_fields` 里，重写不清 |
+| `series` | 列表 | `{{y.series}}` | 丛书 |
+| `description` | 文本块 | `{{y.description}}` | 内容简介（正文占位符 `{{description}}` 同值） |
+| `book_tags` | 列表 | `{{y.book_tags}}` | 标签（Calibre tags / 后续联网补全） |
+| `publisher` | 文本 | `{{y.publisher}}` | 出版社 |
+| `year` | 数字 | `{{y.year}}` | 出版年 |
+| `language` | 文本 | `{{y.language}}` | 语言 |
+| `format` | 文本 | `{{y.format}}` | 文件格式（`epub` / `pdf` / …） |
+| `isbn` | 文本 | `{{y.isbn}}` | ISBN |
+| `cover` | 链接 | `{{y.cover}}` | 封面路径（只放 `[[路径]]`，不带尺寸） |
+
+正文占位符：`{{book_links}}`（链接块）、`{{cover_embed}}`（封面嵌入，按最长边 480 等比）、`{{author_bio}}`、`{{description}}`、`{{authors}}` / `{{translators}}` / `{{bookshelves}}` / `{{book_tags}}` / `{{status}}` / `{{reading_progress}}` / `{{koodo}}` 等。
+
+旧占位符名 `{{y.translator}}`、`{{y.bookshelfs}}`、`{{y.subjects}}` 仍作为别名兼容（新模板请用新名字）。默认模板里**没有**写 `{{cover_embed}}`（跟随用户模板），要让正文显示封面就在 `## Links` 下面加一行 `{{cover_embed}}`。
 
 ## 插件文件夹
 

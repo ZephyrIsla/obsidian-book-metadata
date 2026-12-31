@@ -53,12 +53,22 @@ export const en = {
 	'settings.calibre.downloadDesc':
 		'Calibre is free and open source. The installer is about {size} MB. Install it yourself — nothing is installed automatically — then click Detect.',
 	'settings.calibre.download': 'Download installer…',
+	'settings.calibre.downloadSite': 'Download Calibre',
 	'settings.calibre.openSite': 'Open download page',
 	'settings.calibre.sizeUnknown': 'unknown',
 	'settings.calibre.installSteps':
 		'1. Run the installer and keep the default options.\n2. Come back and click Detect.\n3. Installed somewhere else? Enter that folder above.',
 
 	// ------------------------------------------------------------ settings: workspace
+	'settings.koodo.heading': 'Koodo Reader',
+	'settings.koodo.dir.name': 'Koodo data folder',
+	'settings.koodo.dir.desc':
+		'The folder containing config/, book/ and cover/ (not the config folder itself). Opened read-only; works while Koodo is running. Leave empty to skip Koodo: the bookshelves / status / reading_progress / koodo placeholders will be empty.',
+	'settings.koodo.dir.placeholder': 'e.g. F:////MINE////Koodo Reader',
+	'settings.koodo.found': 'Data OK: {path}',
+	'settings.koodo.notFound': 'config/books.db not found under this folder.',
+	'settings.koodo.notSet': 'Not set: bookshelves / status / reading_progress / koodo placeholders will be empty.',
+
 	'settings.workspace.heading': 'Plugin folder & data',
 	'settings.workspace.name': 'Plugin folder (inside the vault)',
 	'settings.workspace.desc':
@@ -77,7 +87,7 @@ export const en = {
 	'settings.paths.heading': 'Book library & output',
 	'settings.library.name': 'Library folders',
 	'settings.library.desc':
-		'One folder per line. Absolute paths (even outside the vault) or vault-relative paths both work. Subfolders are scanned recursively; .obsidian and .trash are skipped.',
+		'One folder per line. Absolute paths (even outside the vault) or vault-relative paths both work. Subfolders are scanned recursively; hidden folders (the vault config dir, trash) are skipped.',
 	'settings.library.placeholder': 'F:\\Books\nor Books/Inbox',
 	'settings.library.status': '{valid} of {total} folders exist',
 	'settings.library.statusNone':
@@ -171,13 +181,13 @@ export const en = {
 	'settings.backup.desc': 'Saves the old note as "xxx.md.bak-<timestamp>" before rewriting.',
 	'settings.preserve.name': 'Fields preserved verbatim on rewrite',
 	'settings.preserve.desc':
-		'Comma separated, e.g. collections, status, book_begin, book_end. When the old card has a value, its raw block is copied over.',
+		'Comma separated, e.g. book_begin, book_end. When the old card has a value, its raw block is copied over. Fields filled automatically by the template or Koodo should not be listed here.',
 	'settings.recursive.name': 'Scan subfolders recursively',
 	'settings.recursive.desc': 'Off: only look at the top level of each library folder.',
 	'settings.exclude.name': 'Excluded folders',
 	'settings.exclude.desc':
 		'One folder name per line (names, not paths). Folders with these names are skipped while scanning.',
-	'settings.exclude.placeholder': '@eaDir\n.obsidian\n.trash\ntemp',
+	'settings.exclude.placeholder': '@eaDir\ntemp',
 
 	'generate.title': 'Generate local detail notes (offline)',
 	'generate.info.library': 'Library folders: {valid} of {total} exist',
