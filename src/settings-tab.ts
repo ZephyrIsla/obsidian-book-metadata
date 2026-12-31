@@ -1,0 +1,327 @@
+import { App, ButtonComponent, Notice, PluginSettingTab, Setting } from 'obsidian';
+import type { TextComponent } from 'obsidian';
+import type BookMetadataPlugin from './main';
+import { MIN_CALIBRE_VERSION, versionAtLeast } from './bridge';
+import { probeInstaller } from './calibre-download';
+import { CalibreDownloadModal } from './download-modal';
+import type { LanguageSetting } from './i18n';
+import { normalizeVaultRelative, splitLines, stripQuotes } from './settings-data';
+import { WorkspaceError } from './workspace';
+
+const CALIBRE_DOWNLOAD_PAGE: Record<string, string> = {
+	'zh-cn': 'https://calibre-ebook.com/zh_CN/download',
+	en: 'https://calibre-ebook.com/download',
+};
+
+function mbText(bytes: number): string {
+	if (!Number.isFinite(bytes) || bytes <= 0) return '';
+	return (bytes / 1024 / 1024).toFixed(0);
+}
+
+export class BookMetadataSettingTab extends PluginSettingTab {
+	plugin: BookMetadataPlugin;
+
+	constructor(app: App, plugin: BookMetadataPlugin) {
+		super(app, plugin);
+		this.plugin = plugin;
+	}
+
+	display(): void {
+		const { containerEl } = this;
+		containerEl.empty();
+		containerEl.addClass('bm-settings');
+		const plugin = this.plugin;
+		const t = plugin.t.bind(plugin);
+		const s = plugin.settings;
+
+		// ------------------------------------------------------------ 语言
+		new Setting(containerEl).setName(t('settings.language.heading')).setHeading();
+		new Setting(containerEl)
+			.setName(t('settings.language.name'))
+			.setDesc(t('settings.language.desc'))
+			.addDropdown((dd) => {
+				dd.addOption('auto', t('settings.language.auto'));
+				dd.addOption('zh-cn', t('settings.language.zh'));
+				dd.addOption('en', t('settings.language.en'));
+				dd.setValue(s.language);
+				dd.onChange(async (v) => {
+					s.language = v as LanguageSetting;
+					await plugin.saveSettings();
+					plugin.refreshLocale();
+					this.display();
+				});
+			});
+
+		// ------------------------------------------------------------ Calibre
+		new Setting(containerEl).setName(t('settings.calibre.heading')).setHeading();
+		let calibreText: TextComponent | null = null;
+		let calibreStatusEl: HTMLElement | null = null;
+		let calibreCardEl: HTMLElement | null = null;
+
+		const refreshCalibre = async (): Promise<void> => {
+			if (!calibreStatusEl || !calibreCardEl) return;
+			calibreStatusEl.removeClass('bm-ok', 'bm-err');
+			calibreStatusEl.setText(t('settings.calibre.checking'));
+			const info = await plugin.bridge.findCalibre(true);
+			if (!info) {
+				calibreStatusEl.setText(t('settings.calibre.notFound'));
+				calibreStatusEl.addClass('bm-err');
+				renderDownloadCard(calibreCardEl);
+				calibreCardEl.toggle(true);
+				return;
+			}
+			if (!versionAtLeast(info.version, MIN_CALIBRE_VERSION)) {
+				calibreStatusEl.setText(
+					t('settings.calibre.tooOld', { version: info.version, path: info.exe, min: MIN_CALIBRE_VERSION })
+				);
+				calibreStatusEl.addClass('bm-err');
+				renderDownloadCard(calibreCardEl);
+				calibreCardEl.toggle(true);
+				return;
+			}
+			calibreStatusEl.setText(t('settings.calibre.detected', { path: info.exe, version: info.version }));
+			calibreStatusEl.addClass('bm-ok');
+			calibreCardEl.toggle(false);
+			calibreCardEl.empty();
+		};
+
+		const renderDownloadCard = (card: HTMLElement): void => {
+			card.empty();
+			card.createDiv({ cls: 'bm-card-title', text: t('settings.calibre.downloadTitle') });
+			const descEl = card.createDiv({ cls: 'bm-card-desc' });
+			descEl.setText(
+				t('settings.calibre.downloadDesc', {
+					size: t('settings.calibre.sizeUnknown'),
+				})
+			);
+			card.createDiv({ cls: 'bm-card-desc bm-pre', text: t('settings.calibre.installSteps') });
+			const actions = card.createDiv({ cls: 'bm-card-actions' });
+			new ButtonComponent(actions)
+				.setButtonText(t('settings.calibre.download'))
+				.setCta()
+				.onClick(() => new CalibreDownloadModal(plugin.app, plugin).open());
+			new ButtonComponent(actions)
+				.setButtonText(t('settings.calibre.openSite'))
+				.onClick(() => window.open(CALIBRE_DOWNLOAD_PAGE[plugin.locale] || CALIBRE_DOWNLOAD_PAGE.en, '_blank'));
+			// 后台查一下最新安装包大小，查到就把「unknown MB」换成真实数字（不阻塞卡片显示）
+			probeInstaller()
+				.then((info) => {
+					const size = mbText(info.size);
+					if (size) descEl.setText(t('settings.calibre.downloadDesc', { size }));
+				})
+				.catch(() => {
+					// 网络不通就保持 unknown，界面上的「打开官网下载页」仍然可用
+				});
+		};
+
+		new Setting(containerEl)
+			.setName(t('settings.calibre.name'))
+			.setDesc(t('settings.calibre.desc'))
+			.addText((text) => {
+				calibreText = text;
+				text
+					.setPlaceholder(t('settings.calibre.placeholder'))
+					.setValue(s.calibrePath)
+					.onChange(async (v) => {
+						s.calibrePath = v.trim();
+						await plugin.saveSettings();
+						plugin.bridge.forgetCalibre();
+						void refreshCalibre();
+					});
+			})
+			.addButton((btn) => {
+				btn.setButtonText(t('settings.detect')).onClick(() => {
+					void (async () => {
+						const info = await plugin.bridge.findCalibre(true);
+						if (info) {
+							s.calibrePath = info.exe;
+							await plugin.saveSettings();
+							calibreText?.setValue(info.exe);
+						}
+						await refreshCalibre();
+					})();
+				});
+			});
+
+		calibreStatusEl = containerEl.createDiv({ cls: 'bm-status' });
+		calibreCardEl = containerEl.createDiv({ cls: 'bm-card' });
+		calibreCardEl.toggle(false);
+
+		// 环境自检（运行 Python 内核的 hello）
+		let checkEl: HTMLElement | null = null;
+		new Setting(containerEl)
+			.setName(t('settings.selfcheck.heading'))
+			.setDesc(t('settings.selfcheck.desc'))
+			.addButton((btn) => {
+				btn.setButtonText(t('settings.selfcheck.button')).onClick(() => {
+					void (async () => {
+						if (!checkEl) return;
+						checkEl.toggle(true);
+						checkEl.removeClass('bm-ok', 'bm-err');
+						checkEl.setText(t('settings.selfcheck.running'));
+						const r = await plugin.selfCheck();
+						checkEl.setText(r.text);
+						checkEl.addClass(r.ok ? 'bm-ok' : 'bm-err');
+						if (!r.ok) checkEl.setText(t('settings.selfcheck.fail', { msg: r.text }));
+					})();
+				});
+			});
+		checkEl = containerEl.createDiv({ cls: 'bm-pre' });
+		checkEl.toggle(false);
+
+		// ------------------------------------------------------------ 插件文件夹
+		new Setting(containerEl).setName(t('settings.workspace.heading')).setHeading();
+		let workspaceText: TextComponent | null = null;
+		const workspaceStatusEl = containerEl.createDiv({ cls: 'bm-status' });
+		const workspaceContentEl = containerEl.createDiv({ cls: 'bm-hint' });
+		const refreshWorkspaceStatus = (): void => {
+			const p = plugin.workspacePaths();
+			workspaceStatusEl.setText(t('settings.workspace.current', { path: p.root }));
+			workspaceContentEl.setText(t('settings.workspace.content'));
+		};
+		new Setting(containerEl)
+			.setName(t('settings.workspace.name'))
+			.setDesc(t('settings.workspace.desc'))
+			.addText((text) => {
+				workspaceText = text;
+				text.setPlaceholder(t('settings.workspace.placeholder')).setValue(s.workspaceDir);
+			})
+			.addButton((btn) => {
+				btn.setButtonText(t('settings.workspace.move')).onClick(() => {
+					void (async () => {
+						const raw = workspaceText?.getValue() || '';
+						const target = normalizeVaultRelative(raw);
+						if (!target) {
+							new Notice(t('notice.workspace.invalid'));
+							return;
+						}
+						if (target === plugin.settings.workspaceDir) {
+							refreshWorkspaceStatus();
+							return;
+						}
+						try {
+							const r = await plugin.moveWorkspaceTo(target);
+							if (r.moved) new Notice(t('notice.workspace.moved', { path: r.paths.root }));
+							this.display();
+						} catch (e) {
+							const msg = e instanceof WorkspaceError && e.code === 'exists'
+								? t('notice.workspace.exists', { path: e.message })
+								: t('notice.workspace.moveFailed', { msg: (e as any)?.message || String(e) });
+							new Notice(msg, 8000);
+						}
+					})();
+				});
+			});
+		const wsActions = containerEl.createDiv({ cls: 'bm-card-actions' });
+		new ButtonComponent(wsActions)
+			.setButtonText(t('settings.workspace.open'))
+			.onClick(() => void plugin.openWorkspaceFolder());
+		refreshWorkspaceStatus();
+
+		// ------------------------------------------------------------ 书库与输出
+		new Setting(containerEl).setName(t('settings.paths.heading')).setHeading();
+		const libStatusEl = containerEl.createDiv({ cls: 'bm-status' });
+		const refreshLibraryStatus = (): void => {
+			const st = plugin.libraryStatus();
+			libStatusEl.removeClass('bm-ok', 'bm-err');
+			if (!st.total) {
+				libStatusEl.setText(t('settings.library.statusNone'));
+				return;
+			}
+			libStatusEl.setText(
+				t('settings.library.status', { valid: st.valid, total: st.total }) +
+					(st.missing.length ? ` · ${t('settings.library.missing', { list: st.missing.join(', ') })}` : '')
+			);
+			libStatusEl.addClass(st.valid && !st.missing.length ? 'bm-ok' : st.valid ? 'bm-ok' : 'bm-err');
+		};
+		const libSetting = new Setting(containerEl)
+			.setName(t('settings.library.name'))
+			.setDesc(t('settings.library.desc'))
+			.addTextArea((ta) => {
+				ta.setPlaceholder(t('settings.library.placeholder'));
+				ta.setValue(s.libraryDirs.join('\n'));
+				ta.inputEl.rows = 4;
+				ta.inputEl.addClass('bm-setting-textarea');
+				ta.onChange(async (v) => {
+					s.libraryDirs = splitLines(v);
+					await plugin.saveSettings();
+					refreshLibraryStatus();
+				});
+			});
+		libSetting.settingEl.addClass('bm-stacked');
+		refreshLibraryStatus();
+
+		new Setting(containerEl)
+			.setName(t('settings.outDir.name'))
+			.setDesc(t('settings.outDir.desc'))
+			.addText((text) => {
+				text
+					.setPlaceholder(t('settings.outDir.placeholder'))
+					.setValue(s.outDir)
+					.onChange(async (v) => {
+						const norm = normalizeVaultRelative(v);
+						if (norm) {
+							s.outDir = norm;
+							await plugin.saveSettings();
+						}
+					});
+			});
+
+		let templateStatusEl: HTMLElement | null = null;
+		let templateHintEl: HTMLElement | null = null;
+		const refreshTemplateStatus = (): void => {
+			if (!templateStatusEl || !templateHintEl) return;
+			const p = plugin.workspacePaths();
+			templateHintEl.setText(t('settings.template.defaultHint', { path: p.defaultTemplate }));
+			templateStatusEl.removeClass('bm-ok', 'bm-err');
+			if (p.templateExists) {
+				templateStatusEl.setText(t('settings.template.statusOk', { path: p.templateFile }));
+				templateStatusEl.addClass('bm-ok');
+			} else {
+				templateStatusEl.setText(t('settings.template.statusMissing', { path: p.templateFile }));
+				templateStatusEl.addClass('bm-err');
+			}
+		};
+		new Setting(containerEl)
+			.setName(t('settings.template.name'))
+			.setDesc(t('settings.template.desc'))
+			.addText((text) => {
+				text.setValue(s.templatePath).onChange(async (v) => {
+					s.templatePath = stripQuotes(v);
+					await plugin.saveSettings();
+					refreshTemplateStatus();
+				});
+			});
+		templateStatusEl = containerEl.createDiv({ cls: 'bm-status' });
+		templateHintEl = containerEl.createDiv({ cls: 'bm-hint' });
+		refreshTemplateStatus();
+
+		let coversHintEl: HTMLElement | null = null;
+		const refreshCoversHint = (): void => {
+			if (!coversHintEl) return;
+			coversHintEl.setText(
+				t('settings.covers.defaultHint', { path: plugin.workspacePaths().coversDir })
+			);
+		};
+		new Setting(containerEl)
+			.setName(t('settings.covers.name'))
+			.setDesc(t('settings.covers.desc'))
+			.addText((text) => {
+				text.setValue(s.coversDir).onChange(async (v) => {
+					s.coversDir = stripQuotes(v);
+					await plugin.saveSettings();
+					refreshCoversHint();
+				});
+			});
+		coversHintEl = containerEl.createDiv({ cls: 'bm-hint' });
+		refreshCoversHint();
+
+		// ------------------------------------------------------------ 关于
+		new Setting(containerEl).setName(t('settings.about.heading')).setHeading();
+		const aboutEl = containerEl.createDiv({ cls: 'bm-hint' });
+		aboutEl.setText(t('settings.about.text', { version: plugin.manifest.version }));
+
+		// 首次显示后异步刷新 Calibre 状态与下载卡片
+		void refreshCalibre();
+	}
+}

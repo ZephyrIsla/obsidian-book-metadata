@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Book Metadata Python kernel (M0).
+
+Run through Calibre's bundled Python:
+
+    calibre-debug -e bookmeta.py -- --version
+    calibre-debug -e bookmeta.py -- --hello --lang zh-cn --out result.json
+
+Wire protocol (stdout, one JSON object per line, UTF-8):
+
+    {"type": "log", "level": "info", "message": "..."}
+    {"type": "progress", "current": 1, "total": 4, "message": "..."}
+    {"type": "result", "ok": true, ...}
+
+If ``--out <path>`` is given, the final result object is also written there
+(atomically) so the TypeScript side never has to depend on stdout noise.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import sys
+import time
+import traceback
+
+KERNEL_NAME = "book-meta"
+KERNEL_VERSION = "0.1.0"
+
+
+def _utf8_stdio() -> None:
+    """calibre-debug on Windows may hand us a cp936 stdout; force UTF-8."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
+        except Exception:
+            pass
+
+
+def emit(obj: dict) -> None:
+    try:
+        sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+    except Exception:
+        pass
+
+
+def log(message: str, level: str = "info", **extra) -> None:
+    emit({"type": "log", "level": level, "message": message, **extra})
+
+
+def progress(current: int, total: int, message: str = "") -> None:
+    emit({"type": "progress", "current": current, "total": total, "message": message})
+
+
+def write_result(out_path: str, result: dict) -> None:
+    if not out_path:
+        return
+    out_path = os.path.abspath(out_path)
+    parent = os.path.dirname(out_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp = out_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(result, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, out_path)
+
+
+def calibre_version() -> str:
+    try:
+        from calibre.constants import __version__ as ver  # type: ignore[import-not-found]
+        return str(ver)
+    except Exception:
+        return ""
+
+
+def kernel_info() -> dict:
+    return {
+        "ok": True,
+        "kernel": KERNEL_NAME,
+        "version": KERNEL_VERSION,
+        "python": platform.python_version(),
+        "calibre": calibre_version(),
+        "platform": sys.platform,
+    }
+
+
+def cmd_version(args: argparse.Namespace) -> dict:
+    return kernel_info()
+
+
+def cmd_hello(args: argparse.Namespace) -> dict:
+    zh = str(args.lang or "en").lower().startswith("zh")
+    log("Book Metadata kernel starting" if not zh else "Book Metadata 内核启动")
+    progress(1, 3, "import" if not zh else "加载模块")
+    time.sleep(0.01)
+    progress(2, 3, "calibre runtime" if not zh else "Calibre 运行时")
+    info = kernel_info()
+    progress(3, 3, "done" if not zh else "完成")
+    message = (
+        "你好，这里是 Book Metadata 内核"
+        if zh
+        else "Hello from the Book Metadata kernel"
+    )
+    return {
+        "ok": True,
+        "message": message,
+        "version": KERNEL_VERSION,
+        "python": info["python"],
+        "calibre": info["calibre"],
+        "platform": info["platform"],
+        "echo": args.echo or "",
+        "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="bookmeta.py", add_help=True)
+    parser.add_argument("--version", action="store_true", help="print kernel version info")
+    parser.add_argument("--hello", action="store_true", help="run the hello smoke command")
+    parser.add_argument("--lang", default="en", help="language for human-readable output")
+    parser.add_argument("--echo", default="", help="echo this text back (hello test)")
+    parser.add_argument("--out", default="", help="write the result JSON to this path")
+    return parser
+
+
+def main(argv: list[str]) -> int:
+    _utf8_stdio()
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if args.version:
+        result = cmd_version(args)
+    elif args.hello:
+        result = cmd_hello(args)
+    else:
+        result = {"ok": False, "error": "no command given (try --version or --hello)"}
+
+    if args.out:
+        try:
+            write_result(args.out, result)
+        except Exception as exc:  # noqa: BLE001
+            result = {"ok": False, "error": f"cannot write result file: {exc}"}
+    emit({"type": "result", **result})
+    return 0 if result.get("ok") else 1
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except SystemExit:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        # Last-resort error report so the TypeScript side always gets a message.
+        detail = f"{type(exc).__name__}: {exc}"
+        log(traceback.format_exc(), level="error")
+        try:
+            out = ""
+            if "--out" in sys.argv:
+                idx = sys.argv.index("--out")
+                if idx + 1 < len(sys.argv):
+                    out = sys.argv[idx + 1]
+            if out:
+                write_result(out, {"ok": False, "error": detail})
+        except Exception:
+            pass
+        emit({"type": "result", "ok": False, "error": detail})
+        sys.exit(1)

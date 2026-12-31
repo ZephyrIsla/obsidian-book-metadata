@@ -1,0 +1,122 @@
+/* Book Metadata — settings page & dialogs */
+
+.bm-settings .setting-item.bm-stacked {
+	display: block;
+}
+
+.bm-settings .setting-item.bm-stacked .setting-item-control {
+	width: 100%;
+	margin-top: 8px;
+	justify-content: flex-start;
+}
+
+.bm-setting-textarea {
+	width: 100%;
+	min-height: 84px;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-small);
+	resize: vertical;
+}
+
+.bm-status {
+	margin: 2px 0 10px;
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	line-height: 1.5;
+	word-break: break-word;
+}
+
+.bm-status.bm-ok {
+	color: var(--text-success);
+}
+
+.bm-status.bm-err {
+	color: var(--text-error);
+}
+
+.bm-hint {
+	margin: 2px 0 12px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+	line-height: 1.5;
+	word-break: break-word;
+}
+
+.bm-card {
+	margin: 6px 0 16px;
+	padding: 12px 14px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m, 8px);
+	background: var(--background-secondary);
+}
+
+.bm-card-title {
+	font-weight: 600;
+	margin-bottom: 6px;
+}
+
+.bm-card-desc {
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	line-height: 1.55;
+	margin-bottom: 8px;
+	white-space: pre-line;
+}
+
+.bm-card-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 6px 0 14px;
+}
+
+.bm-pre {
+	white-space: pre-wrap;
+	word-break: break-word;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.55;
+	padding: 8px 10px;
+	border-radius: var(--radius-s, 4px);
+	background: var(--background-secondary-alt, var(--background-secondary));
+	border: 1px solid var(--background-modifier-border);
+	user-select: text;
+}
+
+.bm-muted {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	line-height: 1.55;
+}
+
+.bm-download-modal .bm-download-folder {
+	margin-bottom: 4px;
+}
+
+.bm-download-modal .bm-modal-folder-input {
+	width: 100%;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-small);
+}
+
+.bm-download-progress {
+	height: 6px;
+	margin: 8px 0;
+	border-radius: 3px;
+	overflow: hidden;
+	background: var(--background-modifier-border);
+}
+
+.bm-download-bar {
+	height: 100%;
+	width: 0;
+	background: var(--interactive-accent);
+	transition: width 0.15s ease;
+}
+
+.bm-modal-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 12px;
+}

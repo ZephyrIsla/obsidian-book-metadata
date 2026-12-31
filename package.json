@@ -1,0 +1,27 @@
+{
+	"name": "obsidian-book-metadata",
+	"version": "0.1.0",
+	"description": "Obsidian plugin: build book detail notes from your ebook library, using Calibre as the only external runtime.",
+	"main": "main.js",
+	"scripts": {
+		"dev": "node esbuild.config.mjs",
+		"build": "node ./node_modules/typescript/bin/tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+		"typecheck": "node ./node_modules/typescript/bin/tsc -noEmit -skipLibCheck",
+		"smoke": "node test/smoke-test.mjs"
+	},
+	"keywords": [
+		"obsidian",
+		"ebook",
+		"metadata",
+		"calibre",
+		"isbn"
+	],
+	"author": "ZephyrIsla",
+	"license": "MIT",
+	"devDependencies": {
+		"@types/node": "^22.15.17",
+		"esbuild": "0.25.5",
+		"obsidian": "latest",
+		"typescript": "^5.8.3"
+	}
+}

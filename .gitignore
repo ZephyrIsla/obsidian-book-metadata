@@ -1,0 +1,15 @@
+# build output (uploaded to GitHub releases instead)
+main.js
+main.js.map
+
+# dependencies
+node_modules/
+
+# obsidian runtime data
+data.json
+
+# misc
+*.log
+.DS_Store
+Thumbs.db
+*.tmp

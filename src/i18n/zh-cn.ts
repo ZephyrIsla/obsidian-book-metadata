@@ -1,0 +1,123 @@
+import type { MessageKey } from './en';
+
+/** 简体中文文案。键必须与 en.ts 完全一致（缺一个编译不过）。 */
+export const zhCn: Record<MessageKey, string> = {
+	// ------------------------------------------------------------ 命令 / 图标
+	'cmd.selfCheck': '运行环境自检',
+	'cmd.openWorkspace': '打开插件文件夹',
+	'ribbon.openSettings': 'Book Metadata 设置',
+
+	// ------------------------------------------------------------ 通知
+	'notice.selfCheck.running': '正在自检环境…',
+	'notice.selfCheck.ok':
+		'Calibre {calibre} · Python {python} · 内核 v{version}\nHello：{message}\n插件文件夹：{workspace}',
+	'notice.selfCheck.failed': '环境自检失败：{msg}',
+	'notice.workspace.moved': '插件文件夹已移动到 {path}',
+	'notice.workspace.moveFailed': '移动插件文件夹失败：{msg}',
+	'notice.workspace.openedFailed': '打不开文件夹：{path}',
+	'notice.workspace.invalid': '请填写库内相对路径（不要以 / 开头，不要包含 ..）。',
+	'notice.workspace.exists': '目标文件夹已存在且不是空的：{path}。换个名字，或先清掉它。',
+
+	// ------------------------------------------------------------ 错误
+	'err.calibreNotFound': '没找到 Calibre（需要 {min} 或更新版本）。请安装 Calibre，或在设置里填写路径。',
+	'err.calibreTooOld': 'Calibre {version} 低于最低要求版本 {min}，请更新 Calibre。',
+	'err.timeout': 'Python 内核执行超时。',
+	'err.bridge': 'Python 内核出错：{msg}',
+	'err.unknown': '未知错误：{msg}',
+
+	// ------------------------------------------------------------ 设置：语言
+	'settings.language.heading': '语言',
+	'settings.language.name': '界面语言',
+	'settings.language.desc': '自动：跟随 Obsidian 的界面语言。命令面板里的命令名在重载插件后刷新。',
+	'settings.language.auto': '自动（跟随 Obsidian）',
+	'settings.language.zh': '简体中文',
+	'settings.language.en': 'English',
+
+	// ------------------------------------------------------------ 设置：Calibre
+	'settings.calibre.heading': 'Calibre 运行环境',
+	'settings.calibre.name': 'Calibre 路径',
+	'settings.calibre.desc':
+		'Book Metadata 用 Calibre 内置的 Python 运行内核，并用 Calibre 的工具读电子书元数据与封面。留空自动检测。',
+	'settings.calibre.placeholder': '留空自动检测（如 C:\\Program Files\\Calibre2\\calibre-debug.exe）',
+	'settings.detect': '自动检测',
+	'settings.calibre.checking': '检测中…',
+	'settings.calibre.detected': '已找到：{path}（calibre {version}）',
+	'settings.calibre.notFound': '没找到。请安装 Calibre，或在上方填写路径。',
+	'settings.calibre.tooOld': '找到 {version}（{path}），但需要 {min} 或更新版本。',
+	'settings.calibre.downloadTitle': '需要安装 Calibre',
+	'settings.calibre.downloadDesc':
+		'Calibre 是免费开源软件，安装包约 {size} MB。请自行运行安装程序（插件不会自动安装），装好后点「自动检测」。',
+	'settings.calibre.download': '下载安装包…',
+	'settings.calibre.openSite': '打开官网下载页',
+	'settings.calibre.sizeUnknown': '未知',
+	'settings.calibre.installSteps':
+		'1. 运行安装包，保持默认选项；\n2. 回到这里点「自动检测」；\n3. 如果装在别的位置，把路径填到上面。',
+
+	// ------------------------------------------------------------ 设置：插件文件夹
+	'settings.workspace.heading': '插件文件夹与数据',
+	'settings.workspace.name': '插件文件夹（库内）',
+	'settings.workspace.desc':
+		'所有插件数据都放这里：template.md、state.json、isbn_map.json，以及 reports / lists / tables 文件夹。改这里会把整个文件夹移过去，模板和数据一起跟着走。',
+	'settings.workspace.placeholder': 'Book Metadata',
+	'settings.workspace.move': '移动文件夹',
+	'settings.workspace.current': '当前路径：{path}',
+	'settings.workspace.open': '打开文件夹',
+	'settings.workspace.content':
+		'包含：template.md · state.json · isbn_map.json · reports/ · lists/ · tables/',
+	'settings.workspace.invalid': '请填写库内相对路径（不要以 / 开头，不要包含 ..）。',
+	'settings.workspace.exists': '目标文件夹已存在且不是空的：{path}。换个名字，或先清掉它。',
+
+	// ------------------------------------------------------------ 设置：路径
+	'settings.paths.heading': '书库与输出',
+	'settings.library.name': '总书库目录',
+	'settings.library.desc':
+		'每行一个目录。可以写绝对路径（库外也行）或库内相对路径；会递归扫描子文件夹，跳过 .obsidian 和 .trash。',
+	'settings.library.placeholder': 'F:\\书\n或 Books/收件箱',
+	'settings.library.status': '{total} 个目录中 {valid} 个存在',
+	'settings.library.statusNone': '还没有设置书库目录。加一个，插件才知道去哪里找电子书。',
+	'settings.library.missing': '不存在：{list}',
+	'settings.outDir.name': '明细页输出目录',
+	'settings.outDir.desc': '生成的书籍明细页放在这个库内目录。留空则用「Book Details」。',
+	'settings.outDir.placeholder': 'Book Details',
+	'settings.template.name': '模板文件',
+	'settings.template.desc':
+		'可填库内相对路径或绝对路径。留空则用插件文件夹里的默认模板 template.md（随插件自动释放，不会覆盖你改过的内容）。',
+	'settings.template.statusOk': '正在使用：{path}',
+	'settings.template.statusMissing': '找不到模板：{path}（会退回默认模板）',
+	'settings.template.defaultHint': '默认：{path}',
+	'settings.covers.name': '封面文件夹',
+	'settings.covers.desc':
+		'生成的封面图存这里。可填库内相对路径或绝对路径；留空则用插件文件夹里的 book_covers。',
+	'settings.covers.defaultHint': '默认：{path}',
+
+	// ------------------------------------------------------------ 设置：自检
+	'settings.selfcheck.heading': '环境自检',
+	'settings.selfcheck.desc': '检测 Calibre、释放 Python 内核、跑一次 hello 命令，并检查插件文件夹。',
+	'settings.selfcheck.button': '运行自检',
+	'settings.selfcheck.running': '运行中…',
+	'settings.selfcheck.fail': '失败：{msg}',
+
+	// ------------------------------------------------------------ 设置：关于
+	'settings.about.heading': '关于',
+	'settings.about.text':
+		'Book Metadata {version}（M0）。通过 Calibre 读电子书元数据、生成明细页；所有输出都带时间戳，可追溯。外部依赖只有 Calibre。',
+
+	// ------------------------------------------------------------ 下载弹窗
+	'download.title': '下载 Calibre 安装包',
+	'download.desc': '安装包会保存到下面的文件夹。不会自动安装，也不会自动运行。',
+	'download.folder': '保存到文件夹',
+	'download.defaultHint': '默认下载目录：{path}',
+	'download.probing': '正在查询最新安装包…',
+	'download.info': '文件：{name} · {size} MB',
+	'download.probeFailed': '连不上下载服务器（{msg}）。可以改用浏览器打开官网下载页。',
+	'download.download': '开始下载',
+	'download.cancel': '取消',
+	'download.starting': '开始下载…',
+	'download.progress': '正在下载 {name}：{percent}%（{done} / {total} MB）',
+	'download.done': '已保存到 {path}。请自行运行安装包，插件不会替你运行。',
+	'download.failed': '下载失败：{msg}',
+	'download.openSite': '打开官网下载页',
+	'download.close': '关闭',
+	'download.linuxOnly': '自动下载只支持 Windows 和 macOS，请到官网下载页下载。',
+	'download.badFolder': '文件夹不存在或无法写入：{path}',
+};

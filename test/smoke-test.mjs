@@ -1,0 +1,243 @@
+// Smoke test for the built plugin (main.js) without Obsidian.
+// Stubs the 'obsidian' module, loads the bundle, and exercises:
+//   workspace release / template non-overwrite / i18n / Calibre detection /
+//   Python kernel release + hello over JSON lines / workspace move.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import Module from 'node:module';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const require = createRequire(import.meta.url);
+
+const notices = [];
+class Notice {
+	constructor(message) {
+		this.message = String(message ?? '');
+		notices.push(this.message);
+	}
+	hide() {}
+	setMessage(m) {
+		this.message = String(m ?? '');
+	}
+}
+class Plugin {
+	constructor(app, manifest) {
+		this.app = app;
+		this.manifest = manifest;
+		this._data = null;
+		this._commands = [];
+	}
+	async loadData() {
+		return this._data;
+	}
+	async saveData(d) {
+		this._data = JSON.parse(JSON.stringify(d));
+	}
+	addSettingTab() {}
+	addRibbonIcon() {
+		return {};
+	}
+	addCommand(cmd) {
+		this._commands.push(cmd);
+		return cmd;
+	}
+}
+class PluginSettingTab {
+	constructor(app, plugin) {
+		this.app = app;
+		this.plugin = plugin;
+		this.containerEl = {};
+	}
+}
+class Setting {}
+class ButtonComponent {}
+class TextComponent {}
+class Modal {
+	constructor(app) {
+		this.app = app;
+		this.contentEl = {};
+		this.titleEl = {};
+	}
+}
+class TextAreaComponent {}
+class DropdownComponent {}
+
+const obsidianStub = {
+	Notice,
+	Plugin,
+	PluginSettingTab,
+	Setting,
+	ButtonComponent,
+	TextComponent,
+	TextAreaComponent,
+	DropdownComponent,
+	Modal,
+	getLanguage: () => 'zh-CN',
+};
+
+const originalLoad = Module._load;
+Module._load = function (request, parent, isMain) {
+	if (request === 'obsidian') return obsidianStub;
+	return originalLoad.call(this, request, parent, isMain);
+};
+
+const built = require(path.join(root, 'main.js'));
+const BookMetadataPlugin = built.default || built;
+
+const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-smoke-'));
+const vault = path.join(tmp, 'vault');
+const pluginDir = path.join(vault, '.obsidian', 'plugins', manifest.id);
+fs.mkdirSync(pluginDir, { recursive: true });
+
+let passed = 0;
+function ok(cond, label) {
+	assert.ok(cond, label);
+	passed++;
+	console.log('  PASS', label);
+}
+
+async function main() {
+	const app = {
+		vault: {
+			adapter: { getBasePath: () => vault },
+			configDir: '.obsidian',
+		},
+		workspace: {},
+		setting: {},
+	};
+	const plugin = new BookMetadataPlugin(app, manifest);
+	await plugin.onload();
+
+	// 1. workspace skeleton released at <vault>/Book Metadata
+	const ws = path.join(vault, 'Book Metadata');
+	ok(fs.existsSync(path.join(ws, 'template.md')), 'template.md released');
+	ok(
+		fs.readFileSync(path.join(ws, 'template.md'), 'utf8') ===
+			fs.readFileSync(path.join(root, 'templates', 'template.md'), 'utf8'),
+		'template content matches templates/template.md'
+	);
+	for (const f of ['state.json', 'isbn_map.json']) {
+		ok(fs.existsSync(path.join(ws, f)), `${f} created`);
+		assert.doesNotThrow(() => JSON.parse(fs.readFileSync(path.join(ws, f), 'utf8')));
+	}
+	for (const d of ['reports', 'lists', 'tables']) {
+		ok(fs.existsSync(path.join(ws, d)) && fs.statSync(path.join(ws, d)).isDirectory(), `${d}/ created`);
+	}
+
+	// 2. template is never overwritten
+	const custom = '---\n# my custom template\n---\n';
+	fs.writeFileSync(path.join(ws, 'template.md'), custom, 'utf8');
+	plugin.ensureWorkspace();
+	ok(fs.readFileSync(path.join(ws, 'template.md'), 'utf8') === custom, 'template.md not overwritten');
+
+	// 3. i18n: auto follows Obsidian language (zh-CN), manual switch works
+	ok(plugin.t('cmd.selfCheck') === '运行环境自检', 'auto locale picks zh-CN');
+	plugin.settings.language = 'en';
+	plugin.refreshLocale();
+	ok(plugin.t('cmd.selfCheck') === 'Run environment check', 'locale switches to en');
+	ok(
+		plugin._commands.some((c) => c.name === 'Run environment check'),
+		'command names refreshed after locale switch'
+	);
+	plugin.settings.language = 'zh-cn';
+	plugin.refreshLocale();
+	ok(plugin.t('cmd.selfCheck') === '运行环境自检', 'locale switches to zh-cn');
+
+	// 4. library dir validation
+	plugin.settings.libraryDirs = [path.join(tmp, 'nope'), vault];
+	const ls = plugin.libraryStatus();
+	ok(ls.total === 2 && ls.valid === 1 && ls.missing.length === 1, 'libraryStatus counts valid/missing');
+
+	// 5. Calibre detected + Python kernel released + hello runs
+	const calibre = await plugin.bridge.findCalibre(true);
+	ok(calibre && /\d+\.\d+/.test(calibre.version), `Calibre detected: ${calibre && calibre.version}`);
+	ok(calibre.exe.toLowerCase().includes('calibre-debug'), 'calibre-debug.exe located');
+
+	const logs = [];
+	const progress = [];
+	const hello = await plugin.bridge.hello('zh-cn', {
+		onLog: (l) => logs.push(l.message),
+		onProgress: (p) => progress.push(p),
+	});
+	ok(hello.ok === true && typeof hello.python === 'string', 'hello returned ok + python version');
+	ok(hello.message.includes('你好'), 'hello message localized (zh-cn)');
+	ok(hello.version === '0.1.0', 'kernel version reported');
+	ok(logs.length >= 1, 'JSON log lines streamed to callback');
+	ok(progress.length === 3 && progress[2].current === 3, 'JSON progress lines streamed to callback');
+
+	const scriptsRoot = path.join(pluginDir, 'scripts');
+	const hashDirs = fs.readdirSync(scriptsRoot).filter((n) => /^[0-9a-f]{12}$/.test(n));
+	ok(hashDirs.length === 1, 'one hashed scripts dir released');
+	ok(
+		fs.existsSync(path.join(scriptsRoot, hashDirs[0], 'bookmeta.py')),
+		'bookmeta.py released under scripts/<hash>/'
+	);
+	ok(plugin.bridge.scriptPaths().hash === hashDirs[0], 'script hash stable on repeat call');
+
+	// 6. full self check (zh)
+	const check = await plugin.selfCheck();
+	ok(check.ok && check.text.includes(calibre.version), 'selfCheck ok and includes Calibre version');
+	ok(check.text.includes('你好'), 'selfCheck text carries hello message (localized)');
+
+	// 7. custom template path resolution
+	plugin.settings.templatePath = 'custom/tpl.md';
+	await plugin.saveSettings();
+	let paths = plugin.workspacePaths();
+	ok(paths.templateCustom && paths.templateExists === false, 'custom template missing flagged');
+	ok(paths.templateFile === path.join(vault, 'custom', 'tpl.md'), 'custom template path resolved');
+	plugin.settings.templatePath = '';
+	await plugin.saveSettings();
+
+	// 8. move workspace folder (template + data move together)
+	const targetName = 'Meta Export';
+	const moved = await plugin.moveWorkspaceTo(targetName);
+	const newRoot = path.join(vault, targetName);
+	ok(moved.moved === true, 'workspace move reported moved');
+	ok(!fs.existsSync(ws), 'old workspace folder removed');
+	ok(fs.readFileSync(path.join(newRoot, 'template.md'), 'utf8') === custom, 'custom template moved intact');
+	ok(fs.existsSync(path.join(newRoot, 'state.json')), 'state.json moved');
+	ok(plugin.settings.workspaceDir === targetName, 'settings.workspaceDir updated');
+	ok(plugin._data && plugin._data.workspaceDir === targetName, 'settings persisted via saveData');
+
+	// 9. move refuses non-empty target
+	const occupied = path.join(vault, 'Occupied');
+	fs.mkdirSync(occupied, { recursive: true });
+	fs.writeFileSync(path.join(occupied, 'keep.txt'), 'x', 'utf8');
+	let refused = false;
+	try {
+		await plugin.moveWorkspaceTo('Occupied');
+	} catch (e) {
+		refused = e.code === 'exists';
+	}
+	ok(refused, 'move refuses to overwrite non-empty target');
+	ok(plugin.settings.workspaceDir === targetName, 'settings unchanged after refused move');
+
+	// 10. invalid workspace path rejected
+	let invalid = false;
+	try {
+		await plugin.moveWorkspaceTo('../escape');
+	} catch (e) {
+		invalid = e.code === 'invalid';
+	}
+	ok(invalid, 'invalid workspace path rejected');
+
+	console.log(`\nAll ${passed} checks passed.`);
+}
+
+try {
+	await main();
+} catch (e) {
+	console.error('\nSMOKE TEST FAILED:', e && e.stack ? e.stack : e);
+	process.exitCode = 1;
+} finally {
+	try {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	} catch (e) {
+		// ignore
+	}
+}
