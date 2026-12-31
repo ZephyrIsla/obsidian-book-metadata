@@ -12,6 +12,7 @@ import {
 } from './bridge';
 import { LocalGenerateModal } from './generate-modal';
 import { normalizeKoodoDir } from './koodo';
+import { SearchPanelView, VIEW_TYPE_BM_SEARCH } from './search-view';
 import { resolveLocale, translate, type Locale, type MessageKey } from './i18n';
 import {
 	BookMetaSettings,
@@ -103,6 +104,36 @@ export interface AuditOptions {
 	onProgress?: (line: KernelProgressLine) => void;
 }
 
+export interface SearchSummary {
+	total: number;
+	todo: number;
+	done: number;
+	high: number;
+	mid: number;
+	low: number;
+	none: number;
+	skipped_map: number;
+	skipped_lang: number;
+	skipped_rejudged: number;
+	failed_parse: number;
+	blocked: boolean;
+	message: string;
+}
+
+export interface SearchResult {
+	ok: boolean;
+	summary: SearchSummary;
+	table: string;
+	log: string;
+	items?: Array<Record<string, string>>;
+}
+
+export interface SearchOptions {
+	signal?: AbortSignal;
+	onLog?: (line: KernelLogLine) => void;
+	onProgress?: (line: KernelProgressLine) => void;
+}
+
 export default class BookMetadataPlugin extends Plugin {
 	settings!: BookMetaSettings;
 	bridge!: BookMetaBridge;
@@ -131,8 +162,13 @@ export default class BookMetadataPlugin extends Plugin {
 			console.error('[book-metadata] ensure workspace failed:', e);
 		}
 
+		this.registerView(VIEW_TYPE_BM_SEARCH, (leaf) => new SearchPanelView(leaf, this));
+
 		this.addRibbonIcon('book-marked', this.t('ribbon.openSettings'), () => {
 			this.openSettingsTab();
+		});
+		this.addRibbonIcon('search', this.t('cmd.openSearchPanel'), () => {
+			void this.openSearchPanel();
 		});
 
 		this.registerCommand('self-check', 'cmd.selfCheck', () => {
@@ -149,6 +185,9 @@ export default class BookMetadataPlugin extends Plugin {
 		});
 		this.registerCommand('audit-isbn', 'cmd.auditIsbn', () => {
 			void this.runAuditIsbn();
+		});
+		this.registerCommand('open-search-panel', 'cmd.openSearchPanel', () => {
+			void this.openSearchPanel();
 		});
 	}
 
@@ -290,6 +329,9 @@ export default class BookMetadataPlugin extends Plugin {
 			state: paths.stateFile,
 			reports_dir: paths.reportsDir,
 			lists_dir: paths.listsDir,
+			tables_dir: paths.tablesDir,
+			logs_dir: paths.logsDir,
+			cache_dir: paths.cacheFile,
 			koodo_dir: normalizeKoodoDir(this.settings.koodoDir),
 			strategy,
 			backup_before_overwrite: this.settings.backupBeforeOverwrite,
@@ -414,11 +456,11 @@ export default class BookMetadataPlugin extends Plugin {
 		}
 	}
 
-	/** 命令面板 / 设置页：体检元数据 ISBN（离线） */
-	async runAuditIsbn(): Promise<void> {
+	/** 命令面板 / 设置页 / 面板：体检元数据 ISBN（离线）。返回结果（失败/忙时 null）。 */
+	async runAuditIsbn(): Promise<AuditResult | null> {
 		if (this.generating) {
 			new Notice(this.t('notice.audit.busy'), 5000);
-			return;
+			return null;
 		}
 		const notice = new Notice(this.t('notice.audit.running'), 0);
 		let lastPct = -1;
@@ -439,7 +481,7 @@ export default class BookMetadataPlugin extends Plugin {
 			const s = res.summary;
 			if (!s || !s.files) {
 				new Notice(this.t('notice.audit.noFiles'), 9000);
-				return;
+				return res;
 			}
 			new Notice(
 				this.t('notice.audit.done', {
@@ -460,6 +502,7 @@ export default class BookMetadataPlugin extends Plugin {
 			if (rel && ws && typeof ws.openLinkText === 'function') {
 				void ws.openLinkText(rel, '', true);
 			}
+			return res;
 		} catch (e) {
 			notice.hide();
 			if (e instanceof BridgeError && e.code === 'cancelled') {
@@ -467,11 +510,64 @@ export default class BookMetadataPlugin extends Plugin {
 			} else {
 				new Notice(this.describeError(e), 15000);
 			}
+			return null;
+		}
+	}
+
+	// ------------------------------------------------------------ ISBN 补搜（M2b，联网）
+
+	/** 联网补搜：范围内且不在 isbn_map 里的书 → 搜豆瓣 → 写 map + 对照表。 */
+	async searchIsbn(searchCfg: Record<string, unknown>, opts: SearchOptions = {}): Promise<SearchResult> {
+		if (this.generating) throw new BridgeError('bridge', this.t('notice.search.busy'));
+		this.generating = true;
+		const cfg = this.buildEngineConfig(this.settings.existingStrategy, 0);
+		cfg.search = searchCfg || {};
+		const cfgPath = path.join(
+			os.tmpdir(),
+			`book-meta-search-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.json`
+		);
+		try {
+			fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 1), 'utf8');
+			return await this.bridge.call<SearchResult>(['--search', '--config', cfgPath], {
+				timeoutMs: 8 * 60 * 60 * 1000,
+				onLog: opts.onLog,
+				onProgress: opts.onProgress,
+				signal: opts.signal,
+			});
+		} finally {
+			this.generating = false;
+			try {
+				fs.unlinkSync(cfgPath);
+			} catch (e) {
+				// ignore
+			}
+		}
+	}
+
+	/** 打开侧边栏「ISBN 补搜」面板 */
+	async openSearchPanel(): Promise<void> {
+		const ws: any = this.app.workspace as any;
+		try {
+			const leaves = typeof ws.getLeavesOfType === 'function' ? ws.getLeavesOfType(VIEW_TYPE_BM_SEARCH) : [];
+			if (leaves && leaves.length) {
+				if (typeof ws.revealLeaf === 'function') ws.revealLeaf(leaves[0]);
+				return;
+			}
+			const leaf = typeof ws.getRightLeaf === 'function' ? ws.getRightLeaf(false) : null;
+			if (!leaf || typeof leaf.setViewState !== 'function') {
+				new Notice(this.t('search.noLeaf'), 8000);
+				return;
+			}
+			await leaf.setViewState({ type: VIEW_TYPE_BM_SEARCH, active: true });
+			if (typeof ws.revealLeaf === 'function') ws.revealLeaf(leaf);
+		} catch (e) {
+			console.error('[book-metadata] open search panel failed:', e);
+			new Notice(this.t('search.noLeaf'), 8000);
 		}
 	}
 
 	/** 绝对路径 → 库内相对路径（不在库内返回 ""） */
-	private vaultRelPath(abs: string): string {
+	vaultRelPath(abs: string): string {
 		try {
 			if (!abs || !this.vaultPath) return '';
 			const rel = path.relative(this.vaultPath, abs);

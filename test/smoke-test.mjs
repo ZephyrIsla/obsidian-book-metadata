@@ -45,6 +45,7 @@ class Plugin {
 		this._commands.push(cmd);
 		return cmd;
 	}
+	registerView() {}
 }
 class PluginSettingTab {
 	constructor(app, plugin) {
@@ -56,6 +57,12 @@ class PluginSettingTab {
 class Setting {}
 class ButtonComponent {}
 class TextComponent {}
+class ItemView {
+	constructor(leaf) {
+		this.leaf = leaf;
+		this.contentEl = {};
+	}
+}
 class Modal {
 	constructor(app) {
 		this.app = app;
@@ -75,6 +82,7 @@ const obsidianStub = {
 	TextComponent,
 	TextAreaComponent,
 	DropdownComponent,
+	ItemView,
 	Modal,
 	getLanguage: () => 'zh-CN',
 };
@@ -194,10 +202,14 @@ async function main() {
 	ok(Array.isArray(genCfg.preserve_fields) && genCfg.preserve_fields.includes('book_begin') && !genCfg.preserve_fields.includes('collections'), 'engine config preserve fields (template-driven, no hardcoded collections)');
 	ok(genCfg.koodo_dir === '', 'engine config koodo_dir empty by default');
 	ok(typeof genCfg.lists_dir === 'string' && genCfg.lists_dir.endsWith('lists'), 'engine config lists_dir');
+	ok(typeof genCfg.tables_dir === 'string' && genCfg.tables_dir.endsWith('tables'), 'engine config tables_dir');
+	ok(typeof genCfg.logs_dir === 'string' && typeof genCfg.cache_dir === 'string', 'engine config logs/cache dirs');
 	const emptyRun = await plugin.generateLocal({ strategy: 'overwrite', limit: 1 });
 	ok(emptyRun.ok === true && emptyRun.summary.total === 0, 'generateLocal with empty library returns total 0');
 	const emptyAudit = await plugin.auditIsbn();
 	ok(emptyAudit.ok === true && emptyAudit.summary.files === 0, 'auditIsbn with empty library returns files 0');
+	const emptySearch = await plugin.searchIsbn({ scope: 'all', lang: 'all', redo: false, limit: 0 });
+	ok(emptySearch.ok === true && emptySearch.summary.todo === 0, 'searchIsbn with empty library returns todo 0 (no network needed)');
 
 	// 7. custom template path resolution
 	plugin.settings.templatePath = 'custom/tpl.md';

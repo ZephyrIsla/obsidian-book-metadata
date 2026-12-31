@@ -30,6 +30,9 @@ export interface WorkspacePaths {
 	reportsDir: string;
 	listsDir: string;
 	tablesDir: string;
+	logsDir: string;
+	cacheDir: string;
+	cacheFile: string;
 	/** 封面文件夹（自定义或 <root>/book_covers） */
 	coversDir: string;
 	/** 明细页输出目录 */
@@ -73,6 +76,9 @@ export function resolveWorkspacePaths(vaultPath: string, settings: BookMetaSetti
 		reportsDir: path.join(root, WORKSPACE_SUBDIRS.reports),
 		listsDir: path.join(root, WORKSPACE_SUBDIRS.lists),
 		tablesDir: path.join(root, WORKSPACE_SUBDIRS.tables),
+		logsDir: path.join(root, 'logs'),
+		cacheDir: path.join(root, 'cache'),
+		cacheFile: path.join(root, 'cache', 'douban.json'),
 		coversDir,
 		outDir,
 	};
@@ -107,7 +113,7 @@ export function ensureWorkspace(vaultPath: string, settings: BookMetaSettings): 
 	if (!vaultPath) return resolveWorkspacePaths(vaultPath, settings);
 	const paths = resolveWorkspacePaths(vaultPath, settings);
 	fs.mkdirSync(paths.root, { recursive: true });
-	for (const dir of [paths.reportsDir, paths.listsDir, paths.tablesDir]) {
+	for (const dir of [paths.reportsDir, paths.listsDir, paths.tablesDir, paths.logsDir, paths.cacheDir]) {
 		fs.mkdirSync(dir, { recursive: true });
 	}
 	// 只有用户没改过默认模板、且文件确实不存在时才释放；自定义模板路径更不会碰。

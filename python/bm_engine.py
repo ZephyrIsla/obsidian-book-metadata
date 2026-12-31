@@ -64,6 +64,9 @@ ENGINE_DEFAULTS: dict = {
     "state": "",
     "reports_dir": "",
     "lists_dir": "",
+    "tables_dir": "",
+    "logs_dir": "",
+    "cache_dir": "",
     "koodo_dir": "",
     "strategy": "cover_only",            # cover_only / overwrite / skip
     "backup_before_overwrite": True,
