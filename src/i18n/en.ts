@@ -201,6 +201,30 @@ export const en = {
 	'search.noLeaf': 'Cannot open the sidebar panel (no right sidebar available).',
 	'notice.search.busy': 'A task is already running.',
 
+	// ------------------------------------------------------------ M3: online enrichment
+	'settings.enrich.heading': 'Online enrichment (Douban by ISBN while generating)',
+	'settings.enrich.desc':
+		'While generating cards, books with a valid ISBN in isbn_map are looked up on Douban by ISBN; books without one are skipped (no title search).',
+	'settings.enrich.enabled.name': 'Enable online enrichment',
+	'settings.enrich.enabled.desc': 'Off = local metadata only, no network.',
+	'settings.enrich.fields.name': 'Fields to fill from Douban (one switch each)',
+	'settings.enrich.field.authors': 'Authors',
+	'settings.enrich.field.translators': 'Translators',
+	'settings.enrich.field.publisher': 'Publisher',
+	'settings.enrich.field.year': 'Year',
+	'settings.enrich.field.original_title': 'Original title',
+	'settings.enrich.field.series': 'Series',
+	'settings.enrich.field.author_bio': 'Author bio',
+	'settings.enrich.field.description': 'Description (off by default: prefer the book embedded one)',
+	'settings.enrich.field.rating': 'Rating (not in the default template; placeholder {{y.rating}})',
+	'settings.enrich.field.cover': 'Cover (only when the book has no embedded cover)',
+	'settings.enrich.fillOnly.name': 'Only fill empty fields',
+	'settings.enrich.fillOnly.desc':
+		'On: keep existing local values (except fields listed under "force overwrite"); Off: Douban values always replace local ones.',
+	'settings.enrich.overwrite.name': 'Fields to force overwrite',
+	'settings.enrich.overwrite.desc':
+		'Comma separated; these fields are replaced by Douban values even when a local value exists. Default: authors, translators, publisher, year, original_title, series, author_bio. Add description to let Douban overwrite the description.',
+
 	'settings.isbn.heading': 'ISBN audit & map',
 	'settings.isbn.desc':
 		'Offline check of metadata ISBNs: valid ones (checksum, Chinese registration group) are written into isbn_map; bad checksums, Chinese books with foreign ISBNs and box sets are listed separately. Card generation reads ISBN from isbn_map only.',

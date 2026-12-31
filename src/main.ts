@@ -54,6 +54,11 @@ export interface GenerateSummary {
 	orphans: number;
 	koodo_available?: boolean;
 	koodo_matched?: number;
+	enrich_enabled?: boolean;
+	enrich_requests?: number;
+	enrich_filled?: number;
+	enrich_disabled?: boolean;
+	enrich_reason?: string;
 	report?: string;
 	failed_items?: string[];
 }
@@ -345,6 +350,18 @@ export default class BookMetadataPlugin extends Plugin {
 			overwrite_preserve_body: true,
 			cover: { width: 1200, quality: 82, format: 'jpeg', embed_size: '480' },
 			pdf: { isbn_scan_pages: 3 },
+			enrich: {
+				enabled: this.settings.enrichEnabled,
+				fields: { ...this.settings.enrichFields },
+				fill_only_empty: this.settings.enrichFillOnlyEmpty,
+				overwrite_fields: [...this.settings.enrichOverwriteFields],
+				interval: 1.5,
+				timeout: 15,
+				max_per_run: 1200,
+				cache_ttl_days: 90,
+				block_wait: 60,
+				fail_streak_limit: 3,
+			},
 			limit: Math.max(0, Math.floor(limit || 0)),
 		};
 	}

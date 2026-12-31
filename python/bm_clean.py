@@ -39,6 +39,7 @@ class Book:
     cover_ext: str = ""
     cover_from: str = ""
     enriched: str = ""
+    rating: str = ""            # 豆瓣评分（M3，联网补全；默认模板不显示，占位符 {{y.rating}}）
     # Koodo Reader 提供的字段（没设置/没对上时保持空）
     bookshelves: list[str] = field(default_factory=list)
     koodo_status: str = ""
@@ -803,6 +804,7 @@ def render_note(cfg: dict, book: "Book", tpl: str, cover_link: str, file_name: s
         "language": y_scalar(lang),
         "isbn": y_scalar(book.isbn),
         "book_tags": y_list_tags,
+        "rating": y_scalar(book.rating),
         "series": y_list([book.series] if book.series else []),
         "original_title": y_scalar(book.original_title),
         "translators": y_list_translators,
@@ -832,6 +834,7 @@ def render_note(cfg: dict, book: "Book", tpl: str, cover_link: str, file_name: s
         "isbn": book.isbn or "—",
         "language": lang or "—",
         "book_tags": "、".join(book.subjects) or "—",
+        "rating": book.rating or "",
         "original_title": book.original_title or "",
         "translators": "、".join(book.translator) or "",
         "series": book.series or "",

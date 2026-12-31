@@ -201,6 +201,7 @@ async function main() {
 	ok(genCfg.filename_template === '{title}' && genCfg.keep_bilingual_title === true, 'engine config naming fields');
 	ok(Array.isArray(genCfg.preserve_fields) && genCfg.preserve_fields.includes('book_begin') && !genCfg.preserve_fields.includes('collections'), 'engine config preserve fields (template-driven, no hardcoded collections)');
 	ok(genCfg.koodo_dir === '', 'engine config koodo_dir empty by default');
+	ok(genCfg.enrich && genCfg.enrich.fields && genCfg.enrich.fields.description === false && genCfg.enrich.fields.rating === true, 'engine config enrich defaults (description off, rating on)');
 	ok(typeof genCfg.lists_dir === 'string' && genCfg.lists_dir.endsWith('lists'), 'engine config lists_dir');
 	ok(typeof genCfg.tables_dir === 'string' && genCfg.tables_dir.endsWith('tables'), 'engine config tables_dir');
 	ok(typeof genCfg.logs_dir === 'string' && typeof genCfg.cache_dir === 'string', 'engine config logs/cache dirs');

@@ -682,17 +682,22 @@ def run_search(raw_cfg: dict) -> dict:
     for f in files:
         rec = items.get(f.name)
         rec_d = rec if isinstance(rec, dict) else None
-        if not redo:
-            if rec is not None or eff.get(f.name):
-                cnt["map"] += 1
-                continue
-        else:
-            if rec_d and record_is_manual(rec_d):
-                cnt["redo_keep"] += 1
-                continue
-            if eff.get(f.name) and rec_d and rec_d.get("conf") in ("高", "中", "元数据"):
-                cnt["redo_keep"] += 1
-                continue
+        conf = (rec_d or {}).get("conf") or ""
+        if isinstance(rec, str):
+            cnt["map"] += 1
+            continue                      # 旧格式（裸字符串）不当待补
+        if rec_d and record_is_manual(rec_d):
+            cnt["map"] += 1
+            continue                      # 手改 / 手填：永不动
+        if eff.get(f.name) and conf in ("高", "中", "元数据"):
+            cnt["map"] += 1
+            continue                      # 已有有效 ISBN
+        if rec_d and rec_d.get("use") is False and conf not in ("低", "未找到", "待补"):
+            cnt["map"] += 1
+            continue                      # 你停用的高/中条目：不重查
+        if not redo and rec is not None and conf != "待补":
+            cnt["map"] += 1
+            continue                      # 未找到 / 低：默认不重查（redo 才重查）
         try:
             book = parse_book(f, cfg, want_cover=False)
         except Exception as exc:  # noqa: BLE001

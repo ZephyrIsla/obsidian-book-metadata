@@ -9,6 +9,7 @@ import { detectKoodoDir, koodoDirLooksValid, normalizeKoodoDir } from './koodo';
 import type { LanguageSetting, MessageKey } from './i18n';
 import {
 	DEFAULT_FILENAME_TEMPLATE,
+	ENRICH_FIELDS,
 	ExistingStrategy,
 	normalizeVaultRelative,
 	splitCsv,
@@ -485,6 +486,48 @@ export class BookMetadataSettingTab extends PluginSettingTab {
 				void plugin.openListsFolder();
 			});
 		containerEl.createDiv({ cls: 'bm-hint', text: t('settings.isbn.desc') });
+
+		// ------------------------------------------------------------ 联网补全（M3）
+		new Setting(containerEl).setName(t('settings.enrich.heading')).setHeading();
+		containerEl.createDiv({ cls: 'bm-hint', text: t('settings.enrich.desc') });
+		new Setting(containerEl)
+			.setName(t('settings.enrich.enabled.name'))
+			.setDesc(t('settings.enrich.enabled.desc'))
+			.addToggle((tg) =>
+				tg.setValue(s.enrichEnabled).onChange(async (v) => {
+					s.enrichEnabled = v;
+					await plugin.saveSettings();
+				})
+			);
+		containerEl.createDiv({ cls: 'bm-field-label', text: t('settings.enrich.fields.name') });
+		for (const f of ENRICH_FIELDS) {
+			new Setting(containerEl)
+				.setName(t(('settings.enrich.field.' + f) as MessageKey))
+				.addToggle((tg) =>
+					tg.setValue(!!s.enrichFields[f]).onChange(async (v) => {
+						s.enrichFields = { ...s.enrichFields, [f]: v };
+						await plugin.saveSettings();
+					})
+				);
+		}
+		new Setting(containerEl)
+			.setName(t('settings.enrich.fillOnly.name'))
+			.setDesc(t('settings.enrich.fillOnly.desc'))
+			.addToggle((tg) =>
+				tg.setValue(s.enrichFillOnlyEmpty).onChange(async (v) => {
+					s.enrichFillOnlyEmpty = v;
+					await plugin.saveSettings();
+				})
+			);
+		new Setting(containerEl)
+			.setName(t('settings.enrich.overwrite.name'))
+			.setDesc(t('settings.enrich.overwrite.desc'))
+			.addText((text) => {
+				text.setValue(s.enrichOverwriteFields.join(', ')).onChange(async (v) => {
+					s.enrichOverwriteFields = splitCsv(v);
+					await plugin.saveSettings();
+				});
+			});
 
 		// ------------------------------------------------------------ 关于
 		new Setting(containerEl).setName(t('settings.about.heading')).setHeading();

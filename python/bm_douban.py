@@ -232,6 +232,13 @@ def parse_detail(html: str) -> dict:
             out["pages"] = int(mm.group())
     if info.get("ISBN"):
         out["isbn"] = bc.norm_isbn(bc.clean_text(info["ISBN"]))
+    rm = (re.search(r'property="v:average"[^>]*>\s*([\d.]+)\s*<', html)
+          or re.search(r'<strong[^>]+rating_num[^>]*>\s*([\d.]+)\s*</strong>', html))
+    if rm and rm.group(1) not in ("0", "0.0"):
+        out["rating"] = rm.group(1)
+    vm = re.search(r'property="v:votes"[^>]*>\s*(\d+)\s*<', html)
+    if vm:
+        out["rating_votes"] = vm.group(1)
 
     desc = _db_section(html, "内容简介")
     if len(desc) > 20:

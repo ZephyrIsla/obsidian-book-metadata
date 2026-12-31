@@ -285,6 +285,8 @@ def run_audit(raw_cfg: dict) -> dict:
     sets: list[tuple[str, str, str]] = []          # (name, title, isbn)
     disabled: list[tuple[str, str, str, str]] = []  # (name, title, meta_isbn, map_isbn)
     failed: list[tuple[str, str]] = []
+    parsed: list[dict] = []
+    placeholders: list[tuple[str, str, str]] = []   # (title, name, note)
     with_isbn = 0
     no_isbn = 0
 
@@ -296,12 +298,17 @@ def run_audit(raw_cfg: dict) -> dict:
         except Exception as exc:  # noqa: BLE001
             failed.append((path.name, f"{type(exc).__name__}: {exc}"))
             continue
+        title = filename_title(book, cfg, pats) or book.title or path.stem
         isbn = bc.norm_isbn(book.isbn)
+        parsed.append({
+            "name": path.name, "title": title, "title_raw": book.title or path.stem,
+            "authors": "、".join(bc.clean_author(a) for a in (book.authors or [])[:3]),
+            "meta_isbn": isbn, "reason": "", "set": False,
+        })
         if not isbn:
             no_isbn += 1
             continue
         with_isbn += 1
-        title = filename_title(book, cfg, pats) or book.title or path.stem
         rec = items.get(path.name)
 
         if isinstance(rec, dict):
@@ -335,7 +342,9 @@ def run_audit(raw_cfg: dict) -> dict:
             reason = f"中文书却用 {g13[:3]}-{isbn_group(isbn)} 书号"
 
         if reason:
+            parsed[-1]["reason"] = reason
             if is_set_edition(title) or is_set_edition(path.stem):
+                parsed[-1]["set"] = True
                 sets.append((path.name, title, isbn))
             elif reason.startswith("校验位"):
                 bad_fmt.append((path.name, title, isbn))
@@ -350,6 +359,34 @@ def run_audit(raw_cfg: dict) -> dict:
             entry["manual"] = False
         items[path.name] = entry
         written.append((title, isbn, "补进原空壳条目" if filled_shell else "新写入"))
+
+    # 所有还没有条目的书都写入 isbn_map 占位（conf=待补），后续补搜 / 手改都在 map 里进行
+    for info in parsed:
+        name = info["name"]
+        if name in items:
+            continue
+        if info["set"]:
+            tag = "套装，暂不按书名搜；可手填 ISBN"
+        elif info["reason"]:
+            tag = f"元数据 ISBN 可疑（{info['reason']}：{info['meta_isbn']}）；待补搜"
+        elif info["meta_isbn"]:
+            tag = "待补搜"
+        else:
+            tag = "元数据没有 ISBN，待补搜"
+        raw_title = info["title_raw"] or info["title"]
+        short = clean_query(raw_title)[:40]
+        items[name] = {
+            "title": short or info["title"][:40],
+            "title_raw": info["title_raw"],
+            "author": info["authors"],
+            "isbn": "", "fetched_isbn": "", "url": "",
+            "search_url": "https://www.douban.com/search?cat=1001&q=" + urllib.parse.quote(
+                f"{clean_query(raw_title)[:24]} {(info['authors'] or '').split('、')[0]}".strip()),
+            "conf": "待补", "use": False, "manual": None,
+            "db_title": "", "db_author": "", "db_year": "",
+            "note": "占位：" + tag,
+        }
+        placeholders.append((info["title"], name, tag))
 
     suspect = bad_fmt + bad_grp
 
@@ -375,6 +412,7 @@ def run_audit(raw_cfg: dict) -> dict:
     L.append(f"| 可疑，待补搜（校验位/长度 {len(bad_fmt)}、国别 {len(bad_grp)}） | {len(suspect)} |")
     L.append(f"| 套装，暂不搜 | {len(sets)} |")
     L.append(f"| isbn_map 里有号但已停用，没动 | {len(disabled)} |")
+    L.append(f"| 写入 isbn_map 占位（conf=待补，还没号的书） | {len(placeholders)} |")
     L.append("")
 
     if written:
@@ -418,11 +456,14 @@ def run_audit(raw_cfg: dict) -> dict:
           f"`_latest.txt` 已指向它。", ""]
     md.write_text("\n".join(L), encoding="utf-8")
 
-    # ---- 写回 isbn_map（只有写了新条目才改写文件）----
-    if written:
+    # ---- 写回 isbn_map（写了条目才改写文件）----
+    if written or placeholders:
         raw["generated"] = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
         save_map_raw(map_path, raw)
-        log(f"写入 isbn_map：{len(written)} 条（conf=元数据）")
+        if written:
+            log(f"写入 isbn_map：{len(written)} 条（conf=元数据）")
+        if placeholders:
+            log(f"写入 isbn_map 占位：{len(placeholders)} 条（conf=待补）")
 
     log(f"体检完：{with_isbn} 本带 ISBN → 写入 map {len(written)}、已在 map {already}、"
         f"按 map 修正 {len(map_fix)}、待补搜 {len(suspect)}（校验位 {len(bad_fmt)} / 国别 {len(bad_grp)}）、"
@@ -449,6 +490,7 @@ def run_audit(raw_cfg: dict) -> dict:
             "bad_group": len(bad_grp),
             "sets": len(sets),
             "disabled": len(disabled),
+            "placeholders": len(placeholders),
         },
         "list_md": str(md),
         "list_txt": str(txt),

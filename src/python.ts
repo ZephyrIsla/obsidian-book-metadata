@@ -9,6 +9,7 @@ import koodoSrc from 'virtual:python:bm_koodo.py';
 import isbnSrc from 'virtual:python:bm_isbn.py';
 import doubanSrc from 'virtual:python:bm_douban.py';
 import searchSrc from 'virtual:python:bm_search.py';
+import enrichSrc from 'virtual:python:bm_enrich.py';
 
 export interface ScriptPaths {
 	/** 释放目录（含内容 hash，升级后自动换新） */
@@ -28,6 +29,7 @@ const SOURCES: Record<string, string> = {
 	'bm_isbn.py': isbnSrc,
 	'bm_douban.py': doubanSrc,
 	'bm_search.py': searchSrc,
+	'bm_enrich.py': enrichSrc,
 };
 
 /** 所有 Python 文件的内容指纹：内容一变，hash 就变。 */

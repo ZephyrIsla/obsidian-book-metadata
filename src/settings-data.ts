@@ -16,6 +16,27 @@ export const WORKSPACE_SUBDIRS = {
 
 export type ExistingStrategy = 'cover_only' | 'overwrite' | 'skip';
 
+export const ENRICH_FIELDS = [
+	'authors', 'translators', 'publisher', 'year', 'original_title',
+	'series', 'author_bio', 'description', 'rating', 'cover',
+] as const;
+export type EnrichField = (typeof ENRICH_FIELDS)[number];
+export const DEFAULT_ENRICH_FIELDS: Record<EnrichField, boolean> = {
+	authors: true,
+	translators: true,
+	publisher: true,
+	year: true,
+	original_title: true,
+	series: true,
+	author_bio: true,
+	description: false,
+	rating: true,
+	cover: true,
+};
+export const DEFAULT_ENRICH_OVERWRITE = [
+	'authors', 'translators', 'publisher', 'year', 'original_title', 'series', 'author_bio',
+];
+
 export const DEFAULT_FILENAME_TEMPLATE = '{title}({author})';
 export const DEFAULT_PRESERVE_FIELDS = ['book_begin', 'book_end'];
 export const DEFAULT_EXCLUDE_DIRS = ['@eaDir', 'temp'];
@@ -50,6 +71,11 @@ export interface BookMetaSettings {
 	recursive: boolean;
 	/** 扫描时跳过的目录名（不是路径） */
 	excludeDirs: string[];
+	/** M3：生成卡片时联网按 ISBN 查豆瓣补全 */
+	enrichEnabled: boolean;
+	enrichFields: Record<EnrichField, boolean>;
+	enrichFillOnlyEmpty: boolean;
+	enrichOverwriteFields: string[];
 }
 
 export const DEFAULT_SETTINGS: BookMetaSettings = {
@@ -68,6 +94,10 @@ export const DEFAULT_SETTINGS: BookMetaSettings = {
 	preserveFields: [...DEFAULT_PRESERVE_FIELDS],
 	recursive: true,
 	excludeDirs: [...DEFAULT_EXCLUDE_DIRS],
+	enrichEnabled: true,
+	enrichFields: { ...DEFAULT_ENRICH_FIELDS },
+	enrichFillOnlyEmpty: true,
+	enrichOverwriteFields: [...DEFAULT_ENRICH_OVERWRITE],
 };
 
 export function stripQuotes(input: unknown): string {
@@ -167,6 +197,16 @@ export function normalizeSettings(raw: any): BookMetaSettings {
 		r.preserveFields !== undefined ? splitCsv(r.preserveFields) : [...DEFAULT_PRESERVE_FIELDS];
 	const excludeDirs =
 		r.excludeDirs !== undefined ? splitLines(r.excludeDirs) : [...DEFAULT_EXCLUDE_DIRS];
+	const ef: Record<EnrichField, boolean> = { ...DEFAULT_ENRICH_FIELDS };
+	if (r.enrichFields && typeof r.enrichFields === 'object') {
+		for (const f of ENRICH_FIELDS) {
+			if (r.enrichFields[f] !== undefined) ef[f] = !!r.enrichFields[f];
+		}
+	}
+	const overwrite =
+		r.enrichOverwriteFields !== undefined
+			? splitCsv(r.enrichOverwriteFields)
+			: [...DEFAULT_ENRICH_OVERWRITE];
 	return {
 		language: lang,
 		calibrePath: stripQuotes(r.calibrePath),
@@ -183,5 +223,9 @@ export function normalizeSettings(raw: any): BookMetaSettings {
 		preserveFields,
 		recursive: r.recursive === undefined ? true : !!r.recursive,
 		excludeDirs,
+		enrichEnabled: r.enrichEnabled === undefined ? true : !!r.enrichEnabled,
+		enrichFields: ef,
+		enrichFillOnlyEmpty: r.enrichFillOnlyEmpty === undefined ? true : !!r.enrichFillOnlyEmpty,
+		enrichOverwriteFields: overwrite,
 	};
 }

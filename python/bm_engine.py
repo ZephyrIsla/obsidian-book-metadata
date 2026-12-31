@@ -46,6 +46,8 @@ from bm_clean import (
     safe_name,
     write_note,
 )
+from bm_douban import Cache as DoubanCache
+from bm_enrich import Enricher
 from bm_isbn import effective_map, load_map_raw
 from bm_koodo import KoodoContext
 from bm_proto import log, progress
@@ -68,6 +70,23 @@ ENGINE_DEFAULTS: dict = {
     "logs_dir": "",
     "cache_dir": "",
     "koodo_dir": "",
+    "enrich": {
+        "enabled": True,
+        "fields": {
+            "authors": True, "translators": True, "publisher": True, "year": True,
+            "original_title": True, "series": True, "author_bio": True,
+            "description": False, "rating": True, "cover": True,
+        },
+        "fill_only_empty": True,
+        "overwrite_fields": ["authors", "translators", "publisher", "year",
+                             "original_title", "series", "author_bio"],
+        "interval": 1.5,
+        "timeout": 15,
+        "max_per_run": 1200,
+        "cache_ttl_days": 90,
+        "block_wait": 60,
+        "fail_streak_limit": 3,
+    },
     "strategy": "cover_only",            # cover_only / overwrite / skip
     "backup_before_overwrite": True,
     "recursive": True,
@@ -528,7 +547,7 @@ def _inside(path: Path, root: Path) -> bool:
 # ---------------------------------------------------------------------------
 def write_report(rep_dir: Path, created, cover_added, skipped, failed,
                  renamed=None, no_isbn=None, isbn_src=None, isbn_conflicts=None,
-                 orphans=None, started: dt.datetime | None = None) -> Path:
+                 orphans=None, started: dt.datetime | None = None, enrich=None) -> Path:
     rep_dir.mkdir(parents=True, exist_ok=True)
     renamed = renamed or []
     isbn_src = isbn_src or []
@@ -536,7 +555,7 @@ def write_report(rep_dir: Path, created, cover_added, skipped, failed,
     new_n = sum(1 for c in created if c[2] == "新建")
     rewrite_n = sum(1 for c in created if c[2] == "重写")
     lines = [
-        "# 书卡运行报告（本地模式 · 未联网）",
+        "# 书卡运行报告" + ("（含联网补全）" if (enrich or {}).get("enabled") else "（未联网）"),
         "",
         f"时间：{dt.datetime.now():%Y-%m-%d %H:%M:%S}",
         "",
@@ -586,6 +605,26 @@ def write_report(rep_dir: Path, created, cover_added, skipped, failed,
                       f"| `{new}` | {src} |"
                       for t, meta, card, new, src in isbn_conflicts]
             lines.append("")
+
+    if enrich is not None and enrich.get("enabled"):
+        lines += ["## 联网补全（按 ISBN 查豆瓣）", "",
+                  f"- 请求：{enrich.get('requests', 0)} 次（缓存命中 {enrich.get('cache_hits', 0)}）",
+                  f"- 补到内容：{enrich.get('filled', 0)} 本"]
+        if enrich.get("disabled"):
+            lines.append(f"- **已熔断**：{enrich.get('disabled_reason') or '—'}")
+        reasons = enrich.get("reasons") or {}
+        if reasons:
+            lines.append("- 没补到的原因：" + "、".join(f"{k} {v}" for k, v in
+                                                sorted(reasons.items(), key=lambda x: -x[1])))
+            items = enrich.get("reason_items") or {}
+            for k, names in items.items():
+                if not names:
+                    continue
+                lines += ["", f"<details><summary>{k}（{reasons.get(k, len(names))} 本）</summary>", ""]
+                lines += [f"- {n}" for n in names[:60]] + ["", "</details>"]
+        lines.append("")
+    elif enrich is not None:
+        lines += ["## 联网补全", "", "- 未开启（只用本地元数据）", ""]
 
     if renamed:
         lines += ["## 改名明细", "", "| 旧文件名 | 新文件名 |", "| --- | --- |"]
@@ -674,6 +713,16 @@ def run_generate(raw_cfg: dict) -> dict:
     if isbn_map:
         log(f"ISBN 映射表：{len(isbn_map)} 条")
 
+    # 联网补全（M3）：只按 ISBN 查豆瓣；map 里没有有效 ISBN 就不查
+    enrich_cfg = cfg.get("enrich") or {}
+    cache_path = cfg.get("cache_dir") or str(Path(cfg.get("workspace") or ".") / "cache" / "douban.json")
+    dcache = DoubanCache(cache_path, int(enrich_cfg.get("cache_ttl_days") or 90))
+    enricher = Enricher(cfg, dcache)
+    if enricher.enabled:
+        log("联网补全：开启（按 ISBN 查豆瓣；无 ISBN 的书不查）")
+    else:
+        log("联网补全：关闭（只用本地元数据）")
+
     # Koodo Reader：只读；没填目录 / 目录无效 / 没这本书时占位符输出为空
     koodo_dir = str(cfg.get("koodo_dir") or "").strip()
     kctx = KoodoContext(koodo_dir) if koodo_dir else None
@@ -750,6 +799,10 @@ def run_generate(raw_cfg: dict) -> dict:
                 skipped.append((path, note.name, "已有封面"))
                 log(f"{tag} → 跳过（已有封面）")
                 continue
+
+            # M3 联网补全：有有效 ISBN（来自 isbn_map）才查；按字段开关合并
+            if enricher.enabled and book.isbn:
+                enricher.fetch(book)
 
             show = filename_title(book, cfg, pats)
             if book.isbn:
@@ -880,6 +933,17 @@ def run_generate(raw_cfg: dict) -> dict:
             failed.append((path, f"{type(exc).__name__}: {exc}"))
             log(f"{tag} × 失败：{exc}", level="error")
 
+    # 联网补全收尾：存缓存
+    try:
+        dcache.save()
+    except Exception:  # noqa: BLE001
+        pass
+    enrich_stats = enricher.stats() if enricher.enabled else {"enabled": False}
+    if enricher.enabled:
+        log(f"联网补全：请求 {enricher.requests} 次（缓存命中 {enricher.cache_hits}）、补到 {enricher.filled} 本"
+            + (f"；已熔断：{enricher.disabled_reason}" if enricher.disabled else "")
+            + (f"；原因：{enricher.reasons}" if enricher.reasons else ""))
+
     # 状态落盘
     if str(state_path):
         try:
@@ -902,7 +966,8 @@ def run_generate(raw_cfg: dict) -> dict:
             rp = write_report(
                 Path(cfg["reports_dir"]), created, cover_added, skipped, failed,
                 renamed=renamed, no_isbn=no_isbn_titles,
-                isbn_src=isbn_src_rows, isbn_conflicts=isbn_conflicts, orphans=orphans)
+                isbn_src=isbn_src_rows, isbn_conflicts=isbn_conflicts, orphans=orphans,
+                enrich=enrich_stats)
             report_path = str(rp)
         except Exception as exc:  # noqa: BLE001
             log(f"[!] 报告写入失败：{exc}", level="warn")
@@ -921,6 +986,11 @@ def run_generate(raw_cfg: dict) -> dict:
         "orphans": len(orphans),
         "koodo_available": bool(kctx and kctx.available),
         "koodo_matched": koodo_matched,
+        "enrich_enabled": bool(enricher.enabled),
+        "enrich_requests": enricher.requests if enricher.enabled else 0,
+        "enrich_filled": enricher.filled if enricher.enabled else 0,
+        "enrich_disabled": bool(enricher.disabled) if enricher.enabled else False,
+        "enrich_reason": enricher.disabled_reason if enricher.enabled else "",
         "report": report_path,
         "failed_items": [f"{p.name}: {e}" for p, e in failed[:10]],
     }

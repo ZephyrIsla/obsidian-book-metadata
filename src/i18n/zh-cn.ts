@@ -189,6 +189,30 @@ export const zhCn: Record<MessageKey, string> = {
 	'search.noLeaf': '打不开侧边栏面板（没有可用的右侧栏）。',
 	'notice.search.busy': '已有任务正在运行。',
 
+	// ------------------------------------------------------------ M3: 联网补全
+	'settings.enrich.heading': '联网补全（生成卡片时按 ISBN 查豆瓣）',
+	'settings.enrich.desc':
+		'生成卡片时，对 isbn_map 里有有效 ISBN 的书按 ISBN 查豆瓣条目并补字段；map 里没有就不查（不按书名搜）。',
+	'settings.enrich.enabled.name': '开启联网补全',
+	'settings.enrich.enabled.desc': '关掉 = 只用本地元数据，不联网。',
+	'settings.enrich.fields.name': '用豆瓣补哪些字段（每项单独开关）',
+	'settings.enrich.field.authors': '作者',
+	'settings.enrich.field.translators': '译者',
+	'settings.enrich.field.publisher': '出版社',
+	'settings.enrich.field.year': '出版年',
+	'settings.enrich.field.original_title': '原作名',
+	'settings.enrich.field.series': '丛书',
+	'settings.enrich.field.author_bio': '作者简介',
+	'settings.enrich.field.description': '内容简介（默认关：优先用书自带）',
+	'settings.enrich.field.rating': '评分（模板默认不显示，占位符 {{y.rating}}）',
+	'settings.enrich.field.cover': '封面（仅本地没封面时用豆瓣的）',
+	'settings.enrich.fillOnly.name': '只补空字段，不覆盖本地已有值',
+	'settings.enrich.fillOnly.desc':
+		'开：本地已有值就不动（下面「强制覆盖」列出的字段除外）；关：豆瓣有的就直接覆盖。',
+	'settings.enrich.overwrite.name': '强制覆盖的字段',
+	'settings.enrich.overwrite.desc':
+		'逗号分隔；这些字段即使本地有值也用豆瓣的覆盖。默认 authors, translators, publisher, year, original_title, series, author_bio。想让内容简介覆盖就把 description 加进来。',
+
 	'settings.isbn.heading': 'ISBN 体检与映射表',
 	'settings.isbn.desc':
 		'离线检查元数据里的 ISBN：校验通过（校验位、中文书书号区）的写入 isbn_map；校验位错、中文书用了外国书号、套装单独列出来。生成卡片时 ISBN 只认 isbn_map。',
