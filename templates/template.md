@@ -1,5 +1,5 @@
 ---
-book: []
+book: {{y.book}}
 koodo: {{y.koodo}}
 title: {{y.title}}
 original_title: {{y.original_title}}

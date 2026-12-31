@@ -75,7 +75,7 @@ npm run smoke      # 用构建出的 main.js 跑冒烟测试
 
 | 字段 | 类型 | 占位符 | 说明 |
 | --- | --- | --- | --- |
-| `book` | 列表 | — | 原书文件链接（预留） |
+| `book` | 链接 / 路径 | `{{y.book}}` | 原书文件：书在库内给 `[[相对路径]]` 双链（可直接点开），库外给绝对路径（`F:/…/xxx.epub`） |
 | `koodo` | 文本 | `{{y.koodo}}` | Koodo 跳转链接 `koodo-reader://open-book?bookKey=…` |
 | `title` | 文本 | `{{y.title}}` | 书名（清洗后；默认取文件名派生的标题） |
 | `original_title` | 文本 | `{{y.original_title}}` | 原作名 |

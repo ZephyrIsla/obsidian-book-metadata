@@ -751,6 +751,31 @@ def split_template(tpl: str) -> tuple[str, str]:
     return "", t
 
 
+def book_ref(path: Path | None, cfg: dict) -> str:
+    """原书文件引用：库内的书给 Obsidian 双链（可直接点开），库外的书给绝对路径。"""
+    if not path:
+        return ""
+    raw = str(path)
+    try:
+        p = Path(path).resolve()
+        vault = str(cfg.get("vault") or "").strip()
+        if vault:
+            rel = p.relative_to(Path(vault).resolve())
+            return f"[[{rel.as_posix()}]]"
+    except Exception:  # noqa: BLE001
+        pass
+    return raw.replace("\\", "/")
+
+
+def y_book_ref(ref: str) -> str:
+    """book 字段：双链按 `[[...]]` 带引号输出，路径按普通标量输出。"""
+    if not ref:
+        return '""'
+    if ref.startswith("[[") and ref.endswith("]]"):
+        return '"' + ref.replace('"', '\\"') + '"'
+    return y_scalar(ref)
+
+
 def render_note(cfg: dict, book: "Book", tpl: str, cover_link: str, file_name: str,
                 embed: str = "") -> str:
     fm_tpl, body_tpl = split_template(normalize_template(tpl))
@@ -764,11 +789,13 @@ def render_note(cfg: dict, book: "Book", tpl: str, cover_link: str, file_name: s
         fm_title = fm_title_for(book, cfg, pats_)
 
     # 命名规则：标量用单数、列表用复数；series 单复同形。旧占位符名保留为别名。
+    bref = book_ref(book.path, cfg)
     y_list_authors = y_list(book.authors)
     y_list_translators = y_list(book.translator)
     y_list_shelves = y_list(book.bookshelves)
     y_list_tags = y_list(book.subjects)
     y = {
+        "book": y_book_ref(bref),
         "title": y_scalar(fm_title),
         "authors": y_list_authors,
         "publisher": y_scalar(book.publisher),
@@ -795,6 +822,7 @@ def render_note(cfg: dict, book: "Book", tpl: str, cover_link: str, file_name: s
         "author": y_list_authors,
     }
     plain = {
+        "book": bref,
         "title": book.title,
         "file_title": file_title,
         "author": clean_author(book.author) or "—",
