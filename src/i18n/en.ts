@@ -144,8 +144,8 @@ export const en = {
 	'download.badFolder': 'Folder does not exist or is not writable: {path}',
 
 	// ------------------------------------------------------------ M1: local generation
-	'cmd.generateLocal': 'Generate local detail notes (current settings)',
-	'cmd.openGenerate': 'Generate detail notes… (choose options)',
+	'cmd.generateLocal': 'Generate detail notes (current settings, directly)',
+	'cmd.openGenerate': 'Generate detail notes… (choose flow & options)',
 	'notice.generate.running': 'Generating local detail notes…',
 	'notice.generate.busy': 'A generation task is already running.',
 	'notice.generate.done':
@@ -163,9 +163,8 @@ export const en = {
 		'Audit done: {files} files, {withIsbn} with ISBN. Written to isbn_map {written}, already in map {inMap}, map wins {mapFix}; suspect {suspect}, sets {sets}, disabled untouched {disabled}. The list has been opened.',
 	// ------------------------------------------------------------ M2b: search panel (online)
 	'cmd.openSearchPanel': 'Open task panel',
-	'search.title': 'Task panel',
 	'search.desc':
-		'Pick a flow and a scope, then run from audit to generation in one go. The full flow pauses after search so you can review the comparison table.',
+		'Pick a flow and a scope, then run from audit to generation in one go. The full flow pauses once after the audit (review the list) and once after the search (review the comparison table). Audit, search and generate can also each be run on their own.',
 	'search.scope.name': 'Scope',
 	'search.scope.all': 'Whole library',
 	'search.scope.folder': 'Folder',
@@ -183,21 +182,9 @@ export const en = {
 	'search.opt.fallback': 'Fall back to main-site book search when suggestions fail',
 	'search.opt.redo': 'Include already judged books (retry not-found / low confidence)',
 	'search.opt.trustMeta': 'Trust metadata ISBN (skip search and confidence, look it up directly)',
-	'search.btn.audit': 'Audit (offline)',
-	'search.btn.run': 'Search (online)',
-	'search.btn.stop': 'Stop',
-	'search.btn.openTable': 'Open comparison table',
 	'search.btn.openLists': 'Open lists folder',
-	'search.status.idle': 'Idle',
-	'search.status.auditing': 'Auditing…',
-	'search.status.searching': 'Searching…',
-	'search.status.stopping': 'Stopping…',
-	'search.status.done': 'Done: {done} books (high {high}, mid {mid}, low {low}, not found {none})',
 	'search.status.blocked': 'Douban rejected the requests (rate limit / captcha); stopped. Finished results are saved.',
 	'search.status.noTodo': 'No books in scope need a search.',
-	'search.summary.line': 'Scanned {total} → to search {todo} (already in map {skipped}, other language {lang})',
-	'search.log.title': 'Log',
-	'search.log.empty': '(not run yet)',
 	'search.noLeaf': 'Cannot open the sidebar panel (no right sidebar available).',
 	'notice.search.busy': 'A task is already running.',
 
@@ -231,10 +218,10 @@ export const en = {
 	'settings.isbn.run': 'Audit metadata ISBNs (offline)',
 	'settings.isbn.openLists': 'Open lists folder',
 
-	'settings.generate.heading': 'Local generation (offline)',
+	'settings.generate.heading': 'Generate detail notes',
 	'settings.generate.desc':
-		'Scan the library, read metadata and covers through Calibre, and write detail notes from the template. No network access in this mode.',
-	'settings.generate.run': 'Generate local detail notes…',
+		'Generating looks up ISBNs from isbn_map on Douban according to the "Online enrichment" settings (the local-only flow stays offline), then writes notes from the template. The full flow (audit → review → search → review → generate) runs in the task panel in the right sidebar.',
+	'settings.generate.run': 'Generate detail notes… (choose flow & options)',
 
 	'settings.strategy.name': 'Existing cards',
 	'settings.strategy.desc': 'What to do when a detail note already exists:',
@@ -266,7 +253,7 @@ export const en = {
 		'One folder name per line (names, not paths). Folders with these names are skipped while scanning.',
 	'settings.exclude.placeholder': '@eaDir\ntemp',
 
-	'generate.title': 'Generate local detail notes (offline)',
+	'generate.title': 'Generate detail notes',
 	'generate.info.library': 'Library folders: {valid} of {total} exist',
 	'generate.info.none': 'No usable library folder yet. Add one in settings first.',
 	'generate.info.out': 'Output: {path}',
@@ -280,18 +267,10 @@ export const en = {
 	'generate.stop': 'Stop',
 	'generate.close': 'Close',
 	'generate.openSettings': 'Open settings',
-	'generate.openReports': 'Open reports folder',
-	'generate.running': 'Generating…',
-	'generate.progress': '{current} / {total} · {name}',
-	'generate.started': 'Started: {total} books',
-	'generate.stopping': 'Stopping…',
-	'generate.stopped': 'Stopped (cards already written are kept; the report may be incomplete).',
 	'generate.finished':
 		'Done: new {new}, rewritten {rewrite}, cover added {cover}, skipped {skipped}, failed {failed}, no ISBN {noIsbn}',
 	'generate.report': 'Report: {path}',
-	'generate.noFiles': 'No ebooks found.',
 	'generate.logEmpty': '(log will appear here)',
-	'generate.failed': 'Generation failed: {msg}',
 	'generate.busy': 'A generation task is already running.',
 
 	// ------------------------------------------------------------ M4: batch workflow / task panel
@@ -345,10 +324,11 @@ export const en = {
 
 	'task.title': 'Task panel',
 	'task.flow.name': 'Flow',
-	'task.flow.full': 'Full flow (audit → review → search → generate)',
+	'task.flow.full': 'Full flow (audit → review → search → review → generate)',
 	'task.flow.local': 'Local metadata only (offline)',
 	'task.flow.trust': 'Trust metadata (ISBN first; title + author when missing)',
-	'task.flow.full.hint': 'Audit offline → search online → pause for review → generate.',
+	'task.flow.full.hint':
+		'Audit offline → pause to review the list → search online → pause to review the comparison table → generate.',
 	'task.flow.local.hint': 'No audit, no search, no online enrichment.',
 	'task.flow.trust.hint':
 		'Metadata ISBNs are trusted as-is; books without one are searched by title + author; then generate directly.',
@@ -359,14 +339,14 @@ export const en = {
 	'task.dirmap.ask': 'Ask every time',
 	'task.btn.start': 'Start',
 	'task.btn.resume': 'Continue to generate',
+	'task.btn.resumeAudit': 'Continue to search',
 	'task.btn.stop': 'Stop',
-	'task.btn.minimize': 'Minimize',
-	'task.btn.expand': 'Expand',
 	'task.btn.openLog': 'Open task log',
 	'task.btn.openTable': 'Open comparison table',
 	'task.btn.openReport': 'Open report',
 	'task.btn.auditOnly': 'Audit only (offline)',
 	'task.btn.searchOnly': 'Search only (online)',
+	'task.btn.generateOnly': 'Generate only (enrich by map + write)',
 	'task.phase.idle': 'Idle',
 	'task.phase.audit': 'Auditing',
 	'task.phase.search': 'Searching',
@@ -379,8 +359,11 @@ export const en = {
 	'task.progress.current': '{current}/{total} · {name}',
 	'task.status.review':
 		'Search finished and the comparison table is ready. Review it, then click Continue to generate; Stop cancels this run.',
+	'task.status.reviewAudit':
+		'Audit finished and the list is ready. Review it / edit isbn_map, then click Continue to search; Stop cancels this run.',
 	'task.status.reviewBlocked':
 		'Douban rejected the search requests, so this round stopped early. Click Continue to generate (confirmed ISBNs are still used), or Stop to cancel.',
+	'task.status.error': '{phase}: {msg}',
 	'task.status.auto': '(scheduled auto import)',
 	'task.log.title': 'Task log',
 	'task.log.empty': '(not run yet)',
@@ -388,7 +371,9 @@ export const en = {
 	'task.log.start': 'Flow: {flow}; folder mapping: {dir}; scope: {scope}',
 	'task.log.stopping': 'Stopping…',
 	'task.log.review': 'Search finished. Waiting for review: click Continue to generate, or Stop to cancel.',
+	'task.log.reviewAudit': 'Audit finished. Waiting for review: click Continue to search, or Stop to cancel.',
 	'task.log.resume': 'Review done, generating…',
+	'task.log.resumeSearch': 'Review done, searching…',
 	'task.log.cancelled': 'Task stopped (cards already written are kept).',
 	'task.log.error': 'Task failed: {msg}',
 	'task.log.done': 'Task finished.',
@@ -399,9 +384,12 @@ export const en = {
 		'Generation done: {total} books; new {new}, rewritten {rewrite}, cover added {cover}, skipped {skipped}, failed {failed}.',
 	'task.head.audit': 'Audit only (offline)',
 	'task.head.search': 'Search only (online)',
+	'task.head.generate': 'Generate only (enrich by map + write)',
 	'task.head.local': 'Local metadata generation',
 	'task.head.full': 'Full flow',
 	'task.head.trust': 'Trust-metadata flow',
+	'generate.modal.hint':
+		'Closing this dialog does not stop the task: reopen the task panel in the right sidebar to watch progress, review and continue.',
 	'dirmapAsk.title': 'Choose folder mapping',
 	'dirmapAsk.desc': 'Where should the cards of this run go?',
 	'dirmapAsk.cancel': 'Cancel',

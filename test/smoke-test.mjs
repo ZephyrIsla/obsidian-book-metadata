@@ -225,9 +225,13 @@ async function main() {
 	const cfgLocal = plugin.buildEngineConfig('overwrite', 0, { enrichEnabled: false });
 	ok(cfgLocal.enrich && cfgLocal.enrich.enabled === false, 'engine config enrichEnabled=false for local flow');
 	ok(genCfg.enrich && genCfg.enrich.enabled === true, 'engine config enrich follows settings by default');
+	ok(genCfg.scope === 'all' && genCfg.scope_value === '', 'engine config scope defaults to all');
+	const cfgScope = plugin.buildEngineConfig('overwrite', 0, { scope: 'files', scopeValue: '金枝' });
+	ok(cfgScope.scope === 'files' && cfgScope.scope_value === '金枝', 'engine config carries scope / scope_value');
 
 	// TaskRunner starts idle and subscribes/emits
 	ok(plugin.taskRunner && plugin.taskRunner.state.phase === 'idle' && plugin.taskRunner.state.running === false, 'task runner starts idle');
+	ok(plugin.taskRunner.state.reviewStage === '' && plugin.taskRunner.isReviewing() === false, 'task runner starts with no review stage');
 	let seenStates = 0;
 	const unsub = plugin.taskRunner.subscribe(() => seenStates++);
 	ok(typeof unsub === 'function', 'task runner subscribe returns unsubscribe');
@@ -241,9 +245,10 @@ async function main() {
 		if (idx >= 0) capturedCfg = JSON.parse(fs.readFileSync(args[idx + 1], 'utf8'));
 		return { ok: true, summary: { files: 0, with_isbn: 0, no_isbn: 0, failed: 0, written: 0, in_map: 0, map_fix: 0, suspect: 0, bad_fmt: 0, bad_group: 0, sets: 0, disabled: 0 }, list_md: '', list_txt: '', latest: '' };
 	};
-	await plugin.auditIsbn({ trustMeta: true });
+	await plugin.auditIsbn({ trustMeta: true, scope: 'files', scopeValue: '金枝' });
 	plugin.bridge.call = realCall;
 	ok(capturedCfg && capturedCfg.audit && capturedCfg.audit.trust_meta === true, 'auditIsbn({trustMeta:true}) sets audit.trust_meta in config');
+	ok(capturedCfg && capturedCfg.scope === 'files' && capturedCfg.scope_value === '金枝', 'auditIsbn passes scope / scope_value into config');
 	capturedCfg = null;
 	plugin.bridge.call = async (args, opts) => {
 		const idx = args.indexOf('--config');

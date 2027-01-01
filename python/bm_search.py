@@ -469,63 +469,6 @@ def render_table(rows: list[dict]) -> list[str]:
     return lines
 
 
-# ---------------------------------------------------------------------------
-# 用书范围筛选
-# ---------------------------------------------------------------------------
-def _filter_scope(files: list[Path], scope: str, value: str, cfg: dict) -> list[Path]:
-    scope = (scope or "all").lower()
-    if scope == "all":
-        return files
-    if scope == "folder":
-        v = (value or "").strip().strip('"')
-        if not v:
-            return files
-        base = Path(v)
-        if not base.is_absolute():
-            base = Path(cfg.get("vault") or ".") / v
-        try:
-            root = base.resolve()
-        except Exception:  # noqa: BLE001
-            return []
-        out = []
-        for f in files:
-            try:
-                f.resolve().relative_to(root)
-                out.append(f)
-            except Exception:  # noqa: BLE001
-                continue
-        return out
-    if scope == "recent":
-        try:
-            days = max(1, int(str(value or "7").strip()))
-        except Exception:  # noqa: BLE001
-            days = 7
-        cutoff = time.time() - days * 86400
-        out = []
-        for f in files:
-            try:
-                if f.stat().st_mtime >= cutoff:
-                    out.append(f)
-            except OSError:
-                continue
-        return out
-    if scope == "files":
-        toks = [x.strip().lower() for x in re.split(r"[\n\r,，;；]+", value or "") if x.strip()]
-        if not toks:
-            return files
-        return [f for f in files if any(t in f.name.lower() for t in toks)]
-    if scope == "list":
-        v = (value or "").strip().strip('"')
-        p = Path(v) if v else (Path(cfg.get("workspace") or ".") / "lists" / "_latest.txt")
-        if not p.is_absolute():
-            p = Path(cfg.get("vault") or ".") / v
-        if not p.exists():
-            raise RuntimeError(f"清单文件不存在：{p}")
-        wanted = {x.strip() for x in p.read_text(encoding="utf-8").splitlines() if x.strip()}
-        return [f for f in files if f.name in wanted]
-    return files
-
-
 def _shell_entry(res: dict) -> dict:
     short = clean_query(res.get("title") or "")[:40]
     au = (res.get("author") or "").split("、")[0]
@@ -639,7 +582,7 @@ def _search_book(book, stem: str, title: str, authors: list[str], name_au: list[
 
 
 def run_search(raw_cfg: dict) -> dict:
-    from bm_engine import ENGINE_DEFAULTS, collect, deep_merge, filename_title, parse_book
+    from bm_engine import ENGINE_DEFAULTS, collect, deep_merge, filename_title, filter_scope, parse_book
 
     cfg = deep_merge(ENGINE_DEFAULTS, raw_cfg or {})
     sc = dict(cfg.get("search") or {})
@@ -671,7 +614,7 @@ def run_search(raw_cfg: dict) -> dict:
         log_lines.append(msg)
 
     files = collect(cfg)
-    files = _filter_scope(files, scope, scope_value, cfg)
+    files = filter_scope(files, scope, scope_value, cfg)
     raw = load_map_raw(map_path)
     items: dict = raw["items"]
     eff = effective_map(raw)

@@ -210,12 +210,74 @@ def test_generate_dir_mapping(sandbox: Path):
     print("   产物：", mds2)
 
 
+def test_scope_filters(sandbox: Path):
+    print("== 范围：filter_scope / 体检按范围 / 生成按范围")
+    import os
+    import time
+    lib = sandbox / "lib"
+    (lib / "甲").mkdir(parents=True, exist_ok=True)
+    (lib / "乙").mkdir(parents=True, exist_ok=True)
+    a = lib / "甲" / "范围测试一.epub"
+    b = lib / "乙" / "范围测试二.epub"
+    a.write_bytes(b"")
+    b.write_bytes(b"")
+    cfg0 = make_cfg(sandbox, lib)
+    ok(eng.filter_scope([a, b], "all", "", cfg0) == [a, b], "filter_scope all → 全部")
+    ok(eng.filter_scope([a, b], "folder", str(lib / "乙"), cfg0) == [b], "filter_scope folder → 指定文件夹")
+    ok(eng.filter_scope([a, b], "files", "范围测试一", cfg0) == [a], "filter_scope files → 文件名关键字")
+    lst = sandbox / "want.txt"
+    lst.write_text(b.name + "\n", encoding="utf-8")
+    ok(eng.filter_scope([a, b], "list", str(lst), cfg0) == [b], "filter_scope list → 按清单")
+    old = time.time() - 10 * 86400
+    os.utime(a, (old, old))
+    ok(eng.filter_scope([a, b], "recent", "7", cfg0) == [b], "filter_scope recent → 最近 N 天")
+
+    # 体检按范围：只扫范围里的书、只写范围里的条目
+    for n in ("good.epub", "bad.epub", "noisbn.epub"):
+        (lib / n).write_bytes(b"")
+    books = {
+        "good.epub": bc.Book(path=lib / "good.epub", fmt="EPUB", title="好书", authors=["甲"], isbn="9787117071949"),
+        "bad.epub": bc.Book(path=lib / "bad.epub", fmt="EPUB", title="坏号书", authors=["乙"], isbn="9787117071948"),
+        "noisbn.epub": bc.Book(path=lib / "noisbn.epub", fmt="EPUB", title="无号书", authors=["丙"], isbn=""),
+    }
+    orig_parse = eng.parse_book
+    eng.parse_book = lambda path, cfg, want_cover=True: books[Path(path).name]
+    try:
+        cfg = make_cfg(sandbox, lib)
+        res = bi.run_audit({**cfg, "scope": "files", "scope_value": "good"})
+        items = bi.load_map_raw(cfg["isbn_map"])["items"]
+        ok(res["summary"]["files"] == 1 and list(items.keys()) == ["good.epub"],
+           "体检按范围：只扫范围里的书、只写范围里的条目")
+    finally:
+        eng.parse_book = orig_parse
+
+    # 生成按范围：只处理范围内的书，且不做孤立卡片检查
+    src_dir = Path("F:/MINE/Obsidian/try-book-metadata/测试书库")
+    srcs = sorted(src_dir.glob("*.epub"))
+    if not srcs:
+        print("  SKIP 找不到测试用 epub")
+        return
+    glib = sandbox / "glib"
+    glib.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(srcs[0], glib / srcs[0].name)
+    shutil.copyfile(srcs[1], glib / srcs[1].name)
+    out = sandbox / "out-scope"
+    cfg = make_cfg(sandbox, glib, dir_mapping="flat", strategy="overwrite", out_dir=str(out),
+                   scope="files", scope_value="中医")
+    res = eng.run_generate(cfg)
+    mds = sorted(p.relative_to(out).as_posix() for p in out.rglob("*.md"))
+    ok(res["summary"]["total"] == 1 and len(mds) == 1 and "中医" in mds[0],
+       "生成按范围：只处理范围内的书（中医）")
+    ok(res["summary"]["orphans"] == 0, "生成按范围：不做孤立卡片检查")
+
+
 def main():
     sandbox = Path(tempfile.mkdtemp(prefix="bm-m4-"))
     try:
         test_subdir_for(sandbox / "t1")
         test_trust_audit(sandbox / "t2")
         test_generate_dir_mapping(sandbox / "t3")
+        test_scope_filters(sandbox / "t4")
         print("\nAll %d checks passed." % passed)
     finally:
         shutil.rmtree(sandbox, ignore_errors=True)

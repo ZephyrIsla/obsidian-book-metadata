@@ -5,9 +5,12 @@ import type { MessageKey } from './i18n';
 import { DirMappingModal } from './dirmap-modal';
 import {
 	TaskRunner,
+	taskCurrentText,
+	taskResumeKey,
+	taskStatusText,
 	type SearchLang,
 	type SearchScope,
-	type TaskPhase,
+	type SingleStep,
 	type TaskRunOptions,
 	type TaskState,
 } from './task-runner';
@@ -28,22 +31,18 @@ interface PanelState {
 }
 
 /**
- * 侧边栏「任务面板」（M4）：流程三选一 + 范围 + 目录映射 → 一键从体检跑到生成。
- * 运行状态在 plugin.taskRunner 里，面板只是展示与发指令：关掉/收起面板任务照跑，回来继续看。
+ * 侧边栏「任务面板」（M4）：流程三选一 + 目录映射 + 范围 → 一键从体检跑到生成；
+ * 体检 / 补搜 / 生成也能各自单步跑。
+ * 运行状态在 plugin.taskRunner 里，面板只是展示与发指令；侧边栏可以整个收起，任务照跑，
+ * 回来（或关掉侧边栏再打开）继续看、继续点「继续」。
  */
 export class SearchPanelView extends ItemView {
 	plugin: BookMetadataPlugin;
-	private minimized = false;
 	private unsubscribe: (() => void) | null = null;
 	private applyTimer: any = null;
 	private lastLogCount = -1;
 
 	private rootEl: HTMLElement | null = null;
-	private bodyEl: HTMLElement | null = null;
-	private miniEl: HTMLElement | null = null;
-	private miniTextEl: HTMLElement | null = null;
-	private miniBarEl: HTMLElement | null = null;
-	private minBtn: HTMLButtonElement | null = null;
 	private flowHintEl: HTMLElement | null = null;
 	private dirHintEl: HTMLElement | null = null;
 	private statusEl: HTMLElement | null = null;
@@ -55,6 +54,7 @@ export class SearchPanelView extends ItemView {
 	private stopBtn: HTMLButtonElement | null = null;
 	private auditBtn: HTMLButtonElement | null = null;
 	private searchBtn: HTMLButtonElement | null = null;
+	private genBtn: HTMLButtonElement | null = null;
 	private logBtn: HTMLButtonElement | null = null;
 	private tableBtn: HTMLButtonElement | null = null;
 	private reportBtn: HTMLButtonElement | null = null;
@@ -135,29 +135,11 @@ export class SearchPanelView extends ItemView {
 		root.addClass('bm-task-panel');
 		this.rootEl = root;
 
-		// 标题 + 最小化
-		const head = root.createDiv({ cls: 'bm-task-head' });
-		head.createEl('h4', { text: this.t('task.title'), cls: 'bm-task-title' });
-		const minBtn = head.createEl('button', { text: this.t('task.btn.minimize'), cls: 'bm-task-min-btn' });
-		minBtn.addEventListener('click', () => this.toggleMinimize());
-		this.minBtn = minBtn;
+		root.createEl('h4', { text: this.t('task.title'), cls: 'bm-task-title' });
 		root.createDiv({ cls: 'bm-hint', text: this.t('search.desc') });
 
-		// 最小化后只显示这一条：状态 + 小进度条
-		const mini = root.createDiv({ cls: 'bm-task-mini' });
-		this.miniTextEl = mini.createDiv({ cls: 'bm-task-mini-text' });
-		const miniWrap = mini.createDiv({ cls: 'bm-download-progress bm-task-mini-bar' });
-		this.miniBarEl = miniWrap.createDiv({ cls: 'bm-download-bar' });
-		mini.addEventListener('click', () => {
-			if (this.minimized) this.toggleMinimize();
-		});
-		this.miniEl = mini;
-
-		const body = root.createDiv({ cls: 'bm-task-body' });
-		this.bodyEl = body;
-
 		// ---- 流程 ----
-		const flowRow = body.createDiv({ cls: 'bm-field' });
+		const flowRow = root.createDiv({ cls: 'bm-field' });
 		flowRow.createDiv({ cls: 'bm-field-label', text: this.t('task.flow.name') });
 		const flowSel = flowRow.createEl('select', { cls: 'dropdown bm-search-select' });
 		for (const f of FLOW_MODES) {
@@ -165,14 +147,21 @@ export class SearchPanelView extends ItemView {
 			opt.value = f;
 			if (f === this.state.flow) opt.selected = true;
 		}
-		this.flowHintEl = flowRow.createDiv({ cls: 'bm-hint', text: this.t(('task.flow.' + this.state.flow + '.hint') as MessageKey) });
+		this.flowHintEl = flowRow.createDiv({
+			cls: 'bm-hint',
+			text: this.t(('task.flow.' + this.state.flow + '.hint') as MessageKey),
+		});
 		flowSel.addEventListener('change', () => {
 			this.state.flow = flowSel.value as FlowMode;
-			if (this.flowHintEl) this.flowHintEl.setText(this.t(('task.flow.' + this.state.flow + '.hint') as MessageKey));
+			this.plugin.settings.flow = this.state.flow;
+			void this.plugin.saveSettings();
+			if (this.flowHintEl) {
+				this.flowHintEl.setText(this.t(('task.flow.' + this.state.flow + '.hint') as MessageKey));
+			}
 		});
 
 		// ---- 目录映射 ----
-		const dirRow = body.createDiv({ cls: 'bm-field' });
+		const dirRow = root.createDiv({ cls: 'bm-field' });
 		dirRow.createDiv({ cls: 'bm-field-label', text: this.t('task.dirmap.name') });
 		const dirSel = dirRow.createEl('select', { cls: 'dropdown bm-search-select' });
 		for (const d of DIR_MAPPINGS) {
@@ -197,7 +186,7 @@ export class SearchPanelView extends ItemView {
 		});
 
 		// ---- 范围 ----
-		const scopeRow = body.createDiv({ cls: 'bm-field' });
+		const scopeRow = root.createDiv({ cls: 'bm-field' });
 		scopeRow.createDiv({ cls: 'bm-field-label', text: this.t('search.scope.name') });
 		const scopeSel = scopeRow.createEl('select', { cls: 'dropdown bm-search-select' });
 		for (const s of ['all', 'folder', 'recent', 'files', 'list'] as SearchScope[]) {
@@ -236,7 +225,7 @@ export class SearchPanelView extends ItemView {
 		renderScopeInput();
 
 		// ---- 语言 ----
-		const langRow = body.createDiv({ cls: 'bm-field' });
+		const langRow = root.createDiv({ cls: 'bm-field' });
 		langRow.createDiv({ cls: 'bm-field-label', text: this.t('search.lang.name') });
 		const langSel = langRow.createEl('select', { cls: 'dropdown bm-search-select' });
 		for (const l of ['zh', 'en', 'all'] as SearchLang[]) {
@@ -247,7 +236,7 @@ export class SearchPanelView extends ItemView {
 		langSel.addEventListener('change', () => (this.state.lang = langSel.value as SearchLang));
 
 		// ---- 选项 ----
-		const optBox = body.createDiv({ cls: 'bm-search-opts' });
+		const optBox = root.createDiv({ cls: 'bm-search-opts' });
 		const addCheck = (key: MessageKey, get: () => boolean, set: (v: boolean) => void): void => {
 			const row = optBox.createDiv({ cls: 'bm-check' });
 			const cb = row.createEl('input', { type: 'checkbox' });
@@ -264,7 +253,7 @@ export class SearchPanelView extends ItemView {
 		addCheck('search.opt.trustMeta', () => this.state.trustMeta, (v) => (this.state.trustMeta = v));
 
 		// ---- 主按钮 ----
-		const btnRow = body.createDiv({ cls: 'bm-card-actions bm-task-actions' });
+		const btnRow = root.createDiv({ cls: 'bm-card-actions bm-task-actions' });
 		const startBtn = btnRow.createEl('button', { text: this.t('task.btn.start'), cls: 'mod-cta' });
 		startBtn.addEventListener('click', () => void this.onStart());
 		const resumeBtn = btnRow.createEl('button', { text: this.t('task.btn.resume'), cls: 'mod-cta' });
@@ -277,27 +266,30 @@ export class SearchPanelView extends ItemView {
 		this.resumeBtn = resumeBtn;
 		this.stopBtn = stopBtn;
 
-		// ---- 单独步骤 ----
-		const singleRow = body.createDiv({ cls: 'bm-card-actions bm-task-actions' });
+		// ---- 单独步骤：体检 / 补搜 / 生成 各自独立跑 ----
+		const singleRow = root.createDiv({ cls: 'bm-card-actions bm-task-actions' });
 		const auditBtn = singleRow.createEl('button', { text: this.t('task.btn.auditOnly') });
 		auditBtn.addEventListener('click', () => void this.startSingle('audit'));
 		const searchBtn = singleRow.createEl('button', { text: this.t('task.btn.searchOnly') });
 		searchBtn.addEventListener('click', () => void this.startSingle('search'));
+		const genBtn = singleRow.createEl('button', { text: this.t('task.btn.generateOnly') });
+		genBtn.addEventListener('click', () => void this.startSingle('generate'));
 		this.auditBtn = auditBtn;
 		this.searchBtn = searchBtn;
+		this.genBtn = genBtn;
 
 		// ---- 状态 / 进度 / 当前任务 / 日志 ----
-		this.statusEl = body.createDiv({ cls: 'bm-status bm-task-status', text: this.t('task.phase.idle') });
-		const progWrap = body.createDiv({ cls: 'bm-download-progress' });
+		this.statusEl = root.createDiv({ cls: 'bm-status bm-task-status', text: this.t('task.phase.idle') });
+		const progWrap = root.createDiv({ cls: 'bm-download-progress' });
 		this.progressBar = progWrap.createDiv({ cls: 'bm-download-bar' });
-		this.currentEl = body.createDiv({ cls: 'bm-status bm-task-current' });
-		const logHead = body.createDiv({ cls: 'bm-field-label', text: this.t('task.log.title') });
+		this.currentEl = root.createDiv({ cls: 'bm-status bm-task-current' });
+		const logHead = root.createDiv({ cls: 'bm-field-label', text: this.t('task.log.title') });
 		logHead.addClass('bm-search-log-title');
-		this.logEl = body.createDiv({ cls: 'bm-pre bm-search-log bm-task-log' });
+		this.logEl = root.createDiv({ cls: 'bm-pre bm-search-log bm-task-log' });
 		this.logEl.setText(this.t('task.log.empty'));
 
 		// ---- 成果文件 ----
-		const linkRow = body.createDiv({ cls: 'bm-card-actions bm-task-actions' });
+		const linkRow = root.createDiv({ cls: 'bm-card-actions bm-task-actions' });
 		const logBtn = linkRow.createEl('button', { text: this.t('task.btn.openLog') });
 		logBtn.disabled = true;
 		logBtn.addEventListener('click', () => void this.plugin.openAbsPath(this.logFile));
@@ -312,83 +304,29 @@ export class SearchPanelView extends ItemView {
 		this.logBtn = logBtn;
 		this.tableBtn = tableBtn;
 		this.reportBtn = reportBtn;
-
-		this.applyMinimized();
-	}
-
-	private toggleMinimize(): void {
-		this.minimized = !this.minimized;
-		this.applyMinimized();
-		this.applyState(this.runner().snapshot());
-	}
-
-	private applyMinimized(): void {
-		if (this.rootEl) this.rootEl.toggleClass('is-minimized', this.minimized);
-		if (this.minBtn) this.minBtn.setText(this.minimized ? this.t('task.btn.expand') : this.t('task.btn.minimize'));
 	}
 
 	// ------------------------------------------------------------ 状态刷新
 
-	private phaseLabel(phase: TaskPhase): string {
-		return this.t(('task.phase.' + phase) as MessageKey);
-	}
-
-	private statusText(s: TaskState): string {
-		const label = this.phaseLabel(s.phase);
-		if (s.running && s.phase === 'review') {
-			return s.search && s.search.blocked ? this.t('task.status.reviewBlocked') : this.t('task.status.review');
-		}
-		if (s.phase === 'error') return s.error ? `${label}：${s.error}` : label;
-		if (s.running && (s.phase === 'audit' || s.phase === 'search' || s.phase === 'generate') && s.total > 0) {
-			const part = this.t('task.progress.current', {
-				current: s.current,
-				total: s.total,
-				name: s.currentName || '',
-			});
-			return `${this.t('task.progress.overall', { phase: label, pct: s.pct })} · ${part}`;
-		}
-		const overall = this.t('task.progress.overall', { phase: label, pct: s.pct });
-		return s.auto ? `${overall} ${this.t('task.status.auto')}` : overall;
-	}
-
 	private applyState(s: TaskState): void {
-		const status = this.statusText(s);
+		const status = taskStatusText((k, p) => this.t(k, p), s);
 		const pct = Math.max(0, Math.min(100, Math.round(s.pct || 0)));
 		if (this.rootEl) this.rootEl.toggleClass('is-running', !!s.running);
 		if (this.statusEl) this.statusEl.setText(status);
-		if (this.currentEl) {
-			const cur =
-				s.running && s.total > 0 && s.phase !== 'review'
-					? this.t('task.progress.current', {
-							current: s.current,
-							total: s.total,
-							name: s.currentName || '',
-						})
-					: s.summary && s.phase === 'done'
-						? this.t('generate.finished', {
-								new: s.summary.new,
-								rewrite: s.summary.rewrite,
-								cover: s.summary.cover_added,
-								skipped: s.summary.skipped,
-								failed: s.summary.failed,
-								noIsbn: s.summary.no_isbn,
-							})
-						: '';
-			this.currentEl.setText(cur);
-		}
+		if (this.currentEl) this.currentEl.setText(taskCurrentText((k, p) => this.t(k, p), s));
 		if (this.progressBar) this.progressBar.style.setProperty('--bm-progress', `${pct}%`);
-		if (this.miniTextEl) this.miniTextEl.setText(status);
-		if (this.miniBarEl) this.miniBarEl.style.setProperty('--bm-progress', `${pct}%`);
 
 		const running = !!s.running;
 		const review = running && s.phase === 'review';
 		if (this.startBtn) this.startBtn.disabled = running;
 		if (this.auditBtn) this.auditBtn.disabled = running;
 		if (this.searchBtn) this.searchBtn.disabled = running;
+		if (this.genBtn) this.genBtn.disabled = running;
 		if (this.stopBtn) this.stopBtn.disabled = !running;
 		if (this.resumeBtn) {
 			this.resumeBtn.toggle(review);
 			this.resumeBtn.disabled = !review;
+			if (review) this.resumeBtn.setText(this.t(taskResumeKey(s)));
 		}
 
 		this.logFile = s.logFile || '';
@@ -454,7 +392,7 @@ export class SearchPanelView extends ItemView {
 		}
 	}
 
-	private async startSingle(kind: 'audit' | 'search'): Promise<void> {
+	private async startSingle(kind: SingleStep): Promise<void> {
 		if (this.runner().state.running || this.plugin.isGenerating()) {
 			new Notice(this.t('notice.search.busy'), 5000);
 			return;

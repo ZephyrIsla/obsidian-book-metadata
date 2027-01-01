@@ -259,7 +259,7 @@ def run_audit(raw_cfg: dict) -> dict:
     * isbn_map 里已有不同号 → 以 map 为准，列出来
     * map 里被停用（use:false 且没手改）的条目 → 不动，列出来
     """
-    from bm_engine import ENGINE_DEFAULTS, collect, deep_merge, filename_title, parse_book
+    from bm_engine import ENGINE_DEFAULTS, collect, deep_merge, filename_title, filter_scope, parse_book
 
     cfg = deep_merge(ENGINE_DEFAULTS, raw_cfg or {})
     pats = bc.clean_patterns(cfg)
@@ -270,6 +270,7 @@ def run_audit(raw_cfg: dict) -> dict:
     trust_meta = bool((cfg.get("audit") or {}).get("trust_meta"))
 
     files = collect(cfg)
+    files = filter_scope(files, str(cfg.get("scope") or "all"), str(cfg.get("scope_value") or ""), cfg)
     limit = int(cfg.get("limit") or 0)
     if limit > 0:
         files = files[:limit]

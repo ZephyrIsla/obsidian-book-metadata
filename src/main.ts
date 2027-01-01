@@ -10,7 +10,7 @@ import {
 	MIN_CALIBRE_VERSION,
 	versionAtLeast,
 } from './bridge';
-import { LocalGenerateModal } from './generate-modal';
+import { GenerateModal } from './generate-modal';
 import { normalizeKoodoDir } from './koodo';
 import { SearchPanelView, VIEW_TYPE_BM_SEARCH } from './search-view';
 import { TaskRunner } from './task-runner';
@@ -80,6 +80,9 @@ export interface GenerateOptions {
 	dirMapping?: DirMapping;
 	/** M4：本次是否联网补全（不传用设置；仅本地流程传 false） */
 	enrichEnabled?: boolean;
+	/** M4：范围（体检 / 生成用；不传 = 全部） */
+	scope?: string;
+	scopeValue?: string;
 	signal?: AbortSignal;
 	onLog?: (line: KernelLogLine) => void;
 	onProgress?: (line: KernelProgressLine) => void;
@@ -113,6 +116,9 @@ export interface AuditResult {
 export interface AuditOptions {
 	/** M4：信任元数据模式（元数据有 ISBN 就写入 map，不做校验位/书号区检查） */
 	trustMeta?: boolean;
+	/** M4：范围（体检也按面板选的范围扫；不传 = 全部） */
+	scope?: string;
+	scopeValue?: string;
 	signal?: AbortSignal;
 	onLog?: (line: KernelLogLine) => void;
 	onProgress?: (line: KernelProgressLine) => void;
@@ -203,7 +209,7 @@ export default class BookMetadataPlugin extends Plugin {
 			void this.runGenerateLocalCommand();
 		});
 		this.registerCommand('open-generate', 'cmd.openGenerate', () => {
-			new LocalGenerateModal(this.app, this).open();
+			new GenerateModal(this.app, this).open();
 		});
 		this.registerCommand('audit-isbn', 'cmd.auditIsbn', () => {
 			void this.runAuditIsbn();
@@ -353,7 +359,12 @@ export default class BookMetadataPlugin extends Plugin {
 	buildEngineConfig(
 		strategy: ExistingStrategy,
 		limit: number,
-		extra?: { dirMapping?: DirMapping; enrichEnabled?: boolean }
+		extra?: {
+		dirMapping?: DirMapping;
+		enrichEnabled?: boolean;
+		scope?: string;
+		scopeValue?: string;
+	}
 	): Record<string, unknown> {
 		const paths = this.workspacePaths();
 		const tpl = paths.templateExists ? paths.templateFile : paths.defaultTemplate;
@@ -376,6 +387,8 @@ export default class BookMetadataPlugin extends Plugin {
 			koodo_dir: normalizeKoodoDir(this.settings.koodoDir),
 			strategy,
 			dir_mapping: dm,
+			scope: extra?.scope || 'all',
+			scope_value: extra?.scopeValue || '',
 			backup_before_overwrite: this.settings.backupBeforeOverwrite,
 			recursive: this.settings.recursive,
 			include_ext: ['.epub', '.pdf', '.azw3', '.mobi'],
@@ -411,6 +424,8 @@ export default class BookMetadataPlugin extends Plugin {
 		const cfg = this.buildEngineConfig(strategy, opts.limit ?? 0, {
 			dirMapping: opts.dirMapping,
 			enrichEnabled: opts.enrichEnabled,
+			scope: opts.scope,
+			scopeValue: opts.scopeValue,
 		});
 		const cfgPath = path.join(
 			os.tmpdir(),
@@ -489,7 +504,10 @@ export default class BookMetadataPlugin extends Plugin {
 	async auditIsbn(opts: AuditOptions = {}): Promise<AuditResult> {
 		if (this.generating) throw new BridgeError('bridge', this.t('notice.audit.busy'));
 		this.generating = true;
-		const cfg = this.buildEngineConfig(this.settings.existingStrategy, 0);
+		const cfg = this.buildEngineConfig(this.settings.existingStrategy, 0, {
+			scope: opts.scope,
+			scopeValue: opts.scopeValue,
+		});
 		if (opts.trustMeta) cfg.audit = { trust_meta: true };
 		const cfgPath = path.join(
 			os.tmpdir(),
@@ -638,12 +656,13 @@ export default class BookMetadataPlugin extends Plugin {
 		return '';
 	}
 
-	/** 打开一个文件：库内用 Obsidian 打开，库外用系统默认程序；都没有就弹路径 */
+	/** 打开一个结果文件：.md 在库内用 Obsidian 打开；日志 / 表格等交给系统默认程序；都不行就弹路径 */
 	async openAbsPath(abs: string): Promise<void> {
 		if (!abs) return;
+		const ext = path.extname(abs).toLowerCase();
 		const rel = this.vaultRelPath(abs);
 		const ws: any = this.app.workspace as any;
-		if (rel && ws && typeof ws.openLinkText === 'function') {
+		if (ext === '.md' && rel && ws && typeof ws.openLinkText === 'function') {
 			try {
 				await ws.openLinkText(rel, '', true);
 				return;

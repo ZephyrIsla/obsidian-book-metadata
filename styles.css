@@ -123,21 +123,8 @@
 
 /* ---------------------------------------------------------------- M4: task panel */
 
-.bm-task-panel .bm-task-head {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
-}
-
 .bm-task-panel .bm-task-title {
-	margin: 0;
-}
-
-.bm-task-panel .bm-task-min-btn {
-	font-size: var(--font-ui-smaller);
-	padding: 2px 8px;
-	height: auto;
+	margin: 0 0 4px;
 }
 
 .bm-task-panel .bm-field {
@@ -169,41 +156,6 @@
 	line-height: 1.45;
 }
 
-.bm-task-panel .bm-task-mini {
-	display: none;
-	cursor: pointer;
-	padding: 8px 10px;
-	margin: 6px 0 8px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-s, 4px);
-	background: var(--background-secondary);
-}
-
-.bm-task-panel.is-minimized .bm-task-mini {
-	display: block;
-}
-
-.bm-task-panel.is-minimized .bm-task-body,
-.bm-task-panel.is-minimized > .bm-hint {
-	display: none;
-}
-
-.bm-task-mini-text {
-	font-size: var(--font-ui-small);
-	color: var(--text-normal);
-	line-height: 1.5;
-	word-break: break-word;
-}
-
-.bm-task-panel.is-running .bm-task-mini-text {
-	color: var(--text-accent);
-}
-
-.bm-task-mini-bar {
-	height: 4px;
-	margin: 6px 0 0;
-}
-
 .bm-task-status {
 	font-weight: 500;
 	color: var(--text-normal);
@@ -227,6 +179,11 @@
 .bm-task-actions button:disabled {
 	opacity: 0.5;
 	cursor: default;
+}
+
+.bm-run-log {
+	max-height: 240px;
+	overflow-y: auto;
 }
 
 /* ---------------------------------------------------------------- M4: dir mapping dialog */

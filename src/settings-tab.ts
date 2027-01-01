@@ -4,7 +4,7 @@ import type BookMetadataPlugin from './main';
 import { MIN_CALIBRE_VERSION, versionAtLeast } from './bridge';
 import { probeInstaller } from './calibre-download';
 import { CalibreDownloadModal } from './download-modal';
-import { LocalGenerateModal } from './generate-modal';
+import { GenerateModal } from './generate-modal';
 import { detectKoodoDir, koodoDirLooksValid, normalizeKoodoDir } from './koodo';
 import type { LanguageSetting, MessageKey } from './i18n';
 import {
@@ -386,13 +386,13 @@ export class BookMetadataSettingTab extends PluginSettingTab {
 		coversHintEl = containerEl.createDiv({ cls: 'bm-hint' });
 		refreshCoversHint();
 
-		// ------------------------------------------------------------ 本地生成
+		// ------------------------------------------------------------ 生成明细页
 		new Setting(containerEl).setName(t('settings.generate.heading')).setHeading();
 		const genActions = containerEl.createDiv({ cls: 'bm-card-actions' });
 		new ButtonComponent(genActions)
 			.setButtonText(t('settings.generate.run'))
 			.setCta()
-			.onClick(() => new LocalGenerateModal(plugin.app, plugin).open());
+			.onClick(() => new GenerateModal(plugin.app, plugin).open());
 		containerEl.createDiv({ cls: 'bm-hint', text: t('settings.generate.desc') });
 
 		const strategyHintEl = containerEl.createDiv({ cls: 'bm-hint' });
@@ -474,64 +474,6 @@ export class BookMetadataSettingTab extends PluginSettingTab {
 				});
 			});
 		exclSetting.settingEl.addClass('bm-stacked');
-
-		// ------------------------------------------------------------ ISBN 体检（M2a）
-		new Setting(containerEl).setName(t('settings.isbn.heading')).setHeading();
-		const isbnActions = containerEl.createDiv({ cls: 'bm-card-actions' });
-		new ButtonComponent(isbnActions)
-			.setButtonText(t('settings.isbn.run'))
-			.setCta()
-			.onClick(() => {
-				void plugin.runAuditIsbn();
-			});
-		new ButtonComponent(isbnActions)
-			.setButtonText(t('settings.isbn.openLists'))
-			.onClick(() => {
-				void plugin.openListsFolder();
-			});
-		containerEl.createDiv({ cls: 'bm-hint', text: t('settings.isbn.desc') });
-
-		// ------------------------------------------------------------ 联网补全（M3）
-		new Setting(containerEl).setName(t('settings.enrich.heading')).setHeading();
-		containerEl.createDiv({ cls: 'bm-hint', text: t('settings.enrich.desc') });
-		new Setting(containerEl)
-			.setName(t('settings.enrich.enabled.name'))
-			.setDesc(t('settings.enrich.enabled.desc'))
-			.addToggle((tg) =>
-				tg.setValue(s.enrichEnabled).onChange(async (v) => {
-					s.enrichEnabled = v;
-					await plugin.saveSettings();
-				})
-			);
-		containerEl.createDiv({ cls: 'bm-field-label', text: t('settings.enrich.fields.name') });
-		for (const f of ENRICH_FIELDS) {
-			new Setting(containerEl)
-				.setName(t(('settings.enrich.field.' + f) as MessageKey))
-				.addToggle((tg) =>
-					tg.setValue(!!s.enrichFields[f]).onChange(async (v) => {
-						s.enrichFields = { ...s.enrichFields, [f]: v };
-						await plugin.saveSettings();
-					})
-				);
-		}
-		new Setting(containerEl)
-			.setName(t('settings.enrich.fillOnly.name'))
-			.setDesc(t('settings.enrich.fillOnly.desc'))
-			.addToggle((tg) =>
-				tg.setValue(s.enrichFillOnlyEmpty).onChange(async (v) => {
-					s.enrichFillOnlyEmpty = v;
-					await plugin.saveSettings();
-				})
-			);
-		new Setting(containerEl)
-			.setName(t('settings.enrich.overwrite.name'))
-			.setDesc(t('settings.enrich.overwrite.desc'))
-			.addText((text) => {
-				text.setValue(s.enrichOverwriteFields.join(', ')).onChange(async (v) => {
-					s.enrichOverwriteFields = splitCsv(v);
-					await plugin.saveSettings();
-				});
-			});
 
 		// ------------------------------------------------------------ 批量工作流（M4）
 		new Setting(containerEl).setName(t('settings.workflow.heading')).setHeading();
@@ -645,6 +587,64 @@ export class BookMetadataSettingTab extends PluginSettingTab {
 				})();
 			});
 		refreshAutoStatus();
+
+		// ------------------------------------------------------------ ISBN 体检（M2a）
+		new Setting(containerEl).setName(t('settings.isbn.heading')).setHeading();
+		const isbnActions = containerEl.createDiv({ cls: 'bm-card-actions' });
+		new ButtonComponent(isbnActions)
+			.setButtonText(t('settings.isbn.run'))
+			.setCta()
+			.onClick(() => {
+				void plugin.runAuditIsbn();
+			});
+		new ButtonComponent(isbnActions)
+			.setButtonText(t('settings.isbn.openLists'))
+			.onClick(() => {
+				void plugin.openListsFolder();
+			});
+		containerEl.createDiv({ cls: 'bm-hint', text: t('settings.isbn.desc') });
+
+		// ------------------------------------------------------------ 联网补全（M3）
+		new Setting(containerEl).setName(t('settings.enrich.heading')).setHeading();
+		containerEl.createDiv({ cls: 'bm-hint', text: t('settings.enrich.desc') });
+		new Setting(containerEl)
+			.setName(t('settings.enrich.enabled.name'))
+			.setDesc(t('settings.enrich.enabled.desc'))
+			.addToggle((tg) =>
+				tg.setValue(s.enrichEnabled).onChange(async (v) => {
+					s.enrichEnabled = v;
+					await plugin.saveSettings();
+				})
+			);
+		containerEl.createDiv({ cls: 'bm-field-label', text: t('settings.enrich.fields.name') });
+		for (const f of ENRICH_FIELDS) {
+			new Setting(containerEl)
+				.setName(t(('settings.enrich.field.' + f) as MessageKey))
+				.addToggle((tg) =>
+					tg.setValue(!!s.enrichFields[f]).onChange(async (v) => {
+						s.enrichFields = { ...s.enrichFields, [f]: v };
+						await plugin.saveSettings();
+					})
+				);
+		}
+		new Setting(containerEl)
+			.setName(t('settings.enrich.fillOnly.name'))
+			.setDesc(t('settings.enrich.fillOnly.desc'))
+			.addToggle((tg) =>
+				tg.setValue(s.enrichFillOnlyEmpty).onChange(async (v) => {
+					s.enrichFillOnlyEmpty = v;
+					await plugin.saveSettings();
+				})
+			);
+		new Setting(containerEl)
+			.setName(t('settings.enrich.overwrite.name'))
+			.setDesc(t('settings.enrich.overwrite.desc'))
+			.addText((text) => {
+				text.setValue(s.enrichOverwriteFields.join(', ')).onChange(async (v) => {
+					s.enrichOverwriteFields = splitCsv(v);
+					await plugin.saveSettings();
+				});
+			});
 
 		// ------------------------------------------------------------ 关于
 		new Setting(containerEl).setName(t('settings.about.heading')).setHeading();

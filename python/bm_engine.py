@@ -18,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from bm_clean import (
@@ -121,6 +122,8 @@ ENGINE_DEFAULTS: dict = {
     },
     "limit": 0,
     "lang": "all",
+    "scope": "all",                      # 范围（M4）：all / folder / recent / files / list
+    "scope_value": "",
     "report": True,
 }
 
@@ -191,6 +194,65 @@ def collect(cfg: dict) -> list[Path]:
         except OSError as exc:
             log(f"[!] 扫描书库目录失败：{base}（{exc}）", level="warn")
     return sorted(set(out), key=lambda p: str(p).lower())
+
+
+def filter_scope(files: list[Path], scope: str, value: str, cfg: dict) -> list[Path]:
+    """按范围筛书（体检 / 补搜 / 生成共用）。
+
+    scope：all 全部 / folder 指定文件夹（绝对或库内相对）/ recent 最近 N 天修改 /
+    files 指定书名或文件名（一行一个，可只写关键字）/ list 按清单文件（默认 lists/_latest.txt）。
+    """
+    scope = (scope or "all").lower()
+    if scope == "all":
+        return files
+    if scope == "folder":
+        v = (value or "").strip().strip('"')
+        if not v:
+            return files
+        base = Path(v)
+        if not base.is_absolute():
+            base = Path(cfg.get("vault") or ".") / v
+        try:
+            root = base.resolve()
+        except Exception:  # noqa: BLE001
+            return []
+        out = []
+        for f in files:
+            try:
+                f.resolve().relative_to(root)
+                out.append(f)
+            except Exception:  # noqa: BLE001
+                continue
+        return out
+    if scope == "recent":
+        try:
+            days = max(1, int(str(value or "7").strip()))
+        except Exception:  # noqa: BLE001
+            days = 7
+        cutoff = time.time() - days * 86400
+        out = []
+        for f in files:
+            try:
+                if f.stat().st_mtime >= cutoff:
+                    out.append(f)
+            except OSError:
+                continue
+        return out
+    if scope == "files":
+        toks = [x.strip().lower() for x in re.split(r"[\n\r,，;；]+", value or "") if x.strip()]
+        if not toks:
+            return files
+        return [f for f in files if any(t in f.name.lower() for t in toks)]
+    if scope == "list":
+        v = (value or "").strip().strip('"')
+        p = Path(v) if v else (Path(cfg.get("workspace") or ".") / "lists" / "_latest.txt")
+        if not p.is_absolute():
+            p = Path(cfg.get("vault") or ".") / v
+        if not p.exists():
+            raise RuntimeError(f"清单文件不存在：{p}")
+        wanted = {x.strip() for x in p.read_text(encoding="utf-8").splitlines() if x.strip()}
+        return [f for f in files if f.name in wanted]
+    return files
 
 
 def subdir_for(path: Path, cfg: dict, shelves=None) -> str:
@@ -727,7 +789,11 @@ def run_generate(raw_cfg: dict) -> dict:
         raise RuntimeError(f"未知的写卡策略：{strategy}")
 
     pats = clean_patterns(cfg)
-    files = collect(cfg)
+    all_files = collect(cfg)
+    scope = str(cfg.get("scope") or "all").lower()
+    scope_value = str(cfg.get("scope_value") or "")
+    scoped = scope != "all"
+    files = filter_scope(all_files, scope, scope_value, cfg) if scoped else all_files
     total_all = len(files)
     limit = int(cfg.get("limit") or 0)
     if limit > 0:
@@ -739,6 +805,8 @@ def run_generate(raw_cfg: dict) -> dict:
     log(f"输出：{out_dir}    封面：{covers_dir}")
     log(f"模板：{tpl_path}")
     log(f"策略：{strategy}    待处理：{total} 本" + (f"（源共 {total_all} 本，limit={limit}）" if limit else ""))
+    if scoped:
+        log(f"范围：{scope} {scope_value}".rstrip() + (f"（书库共 {len(all_files)} 本）" if all_files else ""))
     dir_mode = str(cfg.get("dir_mapping") or "flat").lower()
     dir_label = {"flat": "平铺", "mirror": "移植书库目录结构", "koodo_shelf": "跟随 Koodo 书架"}.get(
         dir_mode, dir_mode)
@@ -1003,12 +1071,14 @@ def run_generate(raw_cfg: dict) -> dict:
 
     # 孤立卡片
     orphans: list[Path] = []
-    if strategy == "overwrite":
+    if strategy == "overwrite" and not scoped:
         if out_dir.is_dir():
             for md in out_dir.rglob("*.md"):
                 if md.name.startswith("_") or md in matched_notes:
                     continue
                 orphans.append(md)
+    elif scoped:
+        log("范围限定运行：跳过孤立卡片检查")
 
     report_path = ""
     if cfg.get("report", True) and str(cfg.get("reports_dir") or ""):
