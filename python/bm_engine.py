@@ -29,6 +29,7 @@ from bm_clean import (
     append_old_body,
     clean_patterns,
     clean_text,
+    comic_title_from_stem,
     core_title,
     embed_size_for,
     filename_title,
@@ -91,7 +92,7 @@ ENGINE_DEFAULTS: dict = {
     "strategy": "cover_only",            # cover_only / overwrite / skip
     "backup_before_overwrite": True,
     "recursive": True,
-    "include_ext": [".epub", ".pdf", ".azw3", ".mobi"],
+    "include_ext": [".epub", ".pdf", ".azw3", ".mobi", ".azw", ".cbz", ".cbr"],
     "exclude_dirs": ["@eaDir", ".obsidian", ".trash", "temp"],
     "filename_template": "{title}({author})",
     "folder_template": "",
@@ -459,14 +460,162 @@ def _is_junk_author(name: str) -> bool:
     return bool(_JUNK_AUTHORS.match((name or "").strip()))
 
 
+# ---------------------------------------------------------------------------
+# CBZ（漫画压缩包）：本质是图片压缩包；封面走 Calibre，页数 / ComicInfo.xml 自己读
+# ---------------------------------------------------------------------------
+_CBZ_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".avif", ".jxl"}
+_CBZ_XML_MAX = 2 * 1024 * 1024
+_COMIC_INFO_KEYS = ("title", "series", "number", "volume", "writer", "penciller", "artist",
+                    "publisher", "year", "summary", "genre")
+
+
+def _cbz_archive_kind(path: Path) -> str:
+    """按文件头判断压缩格式：zip / rar（CBR 就是 RAR；不少 .cbz 其实是 RAR 改后缀，反之亦然）。"""
+    try:
+        with open(path, "rb") as fh:
+            sig = fh.read(8)
+    except OSError:
+        return ""
+    if sig.startswith(b"PK\x03\x04") or sig.startswith(b"PK\x05\x06") or sig.startswith(b"PK\x07\x08"):
+        return "zip"
+    if sig.startswith(b"Rar!\x1a\x07"):
+        return "rar"
+    return ""
+
+
+def _parse_comic_info(raw: bytes) -> dict:
+    """解析 ComicRack 的 ComicInfo.xml（节点名忽略命名空间），解析失败返回空字典。"""
+    import xml.etree.ElementTree as ET
+
+    if not raw:
+        return {}
+    try:
+        root = ET.fromstring(raw)
+    except Exception:  # noqa: BLE001
+        try:
+            txt = raw.decode("utf-8", "ignore")
+            root = ET.fromstring(txt[txt.find("<ComicInfo"):] if "<ComicInfo" in txt else txt)
+        except Exception:  # noqa: BLE001
+            return {}
+    out: dict[str, str] = {}
+    for el in root.iter():
+        tag = str(el.tag).rsplit("}", 1)[-1].lower()
+        val = (el.text or "").strip()
+        if val and tag in _COMIC_INFO_KEYS and tag not in out:
+            out[tag] = val
+    return out
+
+
+def _scan_cbz(path: Path) -> tuple[int, dict, str]:
+    """只读扫描 CBZ / CBR（按文件头识别 ZIP / RAR）：返回 (图片页数, ComicInfo 字段, 失败说明)。"""
+    kind = _cbz_archive_kind(path)
+    if not kind:
+        return 0, {}, "无法识别的 CBZ 压缩格式"
+    img_count = 0
+    raw = None
+    note = ""
+    try:
+        if kind == "zip":
+            import zipfile
+
+            with zipfile.ZipFile(path) as zf:
+                for zi in zf.infolist():
+                    if zi.is_dir():
+                        continue
+                    name = zi.filename
+                    base = os.path.basename(name)
+                    if name.startswith("__MACOSX/") or base.startswith("._"):
+                        continue
+                    if os.path.splitext(base)[1].lower() in _CBZ_IMAGE_EXTS:
+                        img_count += 1
+                    elif base.lower() == "comicinfo.xml" and raw is None and zi.file_size <= _CBZ_XML_MAX:
+                        raw = zf.read(zi)
+        else:  # rar
+            try:
+                from calibre.utils import unrar  # type: ignore[import-not-found]
+            except Exception:  # noqa: BLE001
+                unrar = None
+            if unrar is None:
+                note = "CBZ 实为 RAR，当前环境无法列目录"
+            else:
+                ci_name = ""
+                for name in unrar.names(str(path)):
+                    sname = str(name)
+                    base = os.path.basename(sname)
+                    if sname.startswith("__MACOSX/") or base.startswith("._"):
+                        continue
+                    if os.path.splitext(base)[1].lower() in _CBZ_IMAGE_EXTS:
+                        img_count += 1
+                    elif base.lower() == "comicinfo.xml" and not ci_name:
+                        ci_name = sname
+                if ci_name:
+                    try:
+                        got = unrar.extract_member(str(path), match=re.compile(re.escape(ci_name) + r"$"))
+                        if got and got[1]:
+                            raw = got[1] if isinstance(got[1], (bytes, bytearray)) else bytes(got[1])
+                    except Exception:  # noqa: BLE001
+                        pass
+    except Exception as exc:  # noqa: BLE001
+        note = f"CBZ 内容读取失败：{type(exc).__name__}: {exc}"
+        img_count = 0
+    return img_count, _parse_comic_info(raw) if raw else {}, note
+
+
+def _parse_comic_book(path: Path, mi, cfg: dict, want_cover: bool = True, fmt: str = "cbz") -> Book:
+    """CBZ / CBR 分支：标题/作者/简介等来自 ComicInfo.xml 或文件名，页数数图片，封面用 Calibre 抽的。"""
+    book = Book(path=path, fmt=fmt)
+    name_title, name_year = comic_title_from_stem(path.stem)
+    pages, info, scan_note = _scan_cbz(path)
+    book.pages = pages
+    if scan_note:
+        book.notes.append(scan_note)
+
+    book.title = clean_text(info.get("title") or "") or _clean_stem(name_title) or _clean_stem(path.stem)
+    writer = info.get("writer") or info.get("penciller") or info.get("artist") or ""
+    if writer:
+        parts = [clean_text(x) for x in re.split(r"\s*[,;，；、&]\s*", writer) if clean_text(x)]
+        book.authors = [a for a in parts if not _is_junk_author(a)]
+    book.publisher = clean_text(info.get("publisher") or "")
+    year = clean_text(info.get("year") or "")
+    book.year = year if re.fullmatch(r"(?:19|20)\d{2}", year) else name_year
+    genre = info.get("genre") or ""
+    if genre:
+        book.subjects = [clean_text(x) for x in re.split(r"[,，;；、]\s*", genre) if clean_text(x)][:12]
+    series = clean_text(info.get("series") or "")
+    number = clean_text(info.get("number") or info.get("volume") or "")
+    book.series = f"{series} #{number}" if (series and number) else series
+    desc = clean_text(info.get("summary") or "")
+    book.description = desc if len(desc) >= 10 else ""
+
+    # 封面：Calibre 能从 ZIP / RAR 的 CBZ/CBR 里抽出 cover_data
+    if want_cover:
+        cd = getattr(mi, "cover_data", None)
+        if cd and len(cd) > 1 and cd[1]:
+            blob, src_ext = _prepare_cover(cd[1], cfg)
+            if blob:
+                book.cover = blob
+                book.cover_ext = src_ext or ".jpeg"
+                book.cover_from = "calibre"
+
+    if not plausible_title(book.title):
+        if book.title:
+            book.notes.append(f"元数据标题不可信（{book.title!r}），改用文件名")
+        book.title = _clean_stem(path.stem)
+    return book
+
+
 def parse_book(path: Path, cfg: dict, want_cover: bool = True) -> Book:
-    """用 Calibre 读 EPUB / PDF / AZW3 / MOBI 的元数据与封面（want_cover=False 跳过封面，体检用）。"""
+    """用 Calibre 读 EPUB / PDF / AZW3 / MOBI / AZW 的元数据与封面（want_cover=False 跳过封面，体检用）；
+    CBZ / CBR 另走漫画分支：ComicInfo.xml / 文件名 + 图片数页数 + Calibre 封面。"""
     from calibre.ebooks.metadata.meta import get_metadata  # type: ignore[import-not-found]
 
     ext = path.suffix.lower().lstrip(".")
     book = Book(path=path, fmt=ext)
     with open(path, "rb") as fh:
         mi = get_metadata(fh, ext)
+
+    if ext in ("cbz", "cbr"):
+        return _parse_comic_book(path, mi, cfg, want_cover, fmt=ext)
 
     book.title = clean_text(getattr(mi, "title", "") or "")
     authors = [clean_text(a) for a in (getattr(mi, "authors", None) or []) if clean_text(a)]

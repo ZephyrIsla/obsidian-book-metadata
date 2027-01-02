@@ -199,6 +199,10 @@ async function main() {
 	const genCfg = plugin.buildEngineConfig('overwrite', 3);
 	ok(genCfg.strategy === 'overwrite' && genCfg.limit === 3, 'engine config strategy/limit');
 	ok(genCfg.filename_template === '{title}' && genCfg.keep_bilingual_title === true, 'engine config naming fields');
+	ok(
+		['.epub', '.pdf', '.azw3', '.mobi', '.azw', '.cbz', '.cbr'].every((e) => genCfg.include_ext.includes(e)),
+		'engine config include_ext covers azw3/mobi/azw/cbz/cbr'
+	);
 	ok(Array.isArray(genCfg.preserve_fields) && genCfg.preserve_fields.includes('book_begin') && !genCfg.preserve_fields.includes('collections'), 'engine config preserve fields (template-driven, no hardcoded collections)');
 	ok(genCfg.koodo_dir === '', 'engine config koodo_dir empty by default');
 	ok(genCfg.enrich && genCfg.enrich.fields && genCfg.enrich.fields.description === false && genCfg.enrich.fields.rating === true, 'engine config enrich defaults (description off, rating on)');

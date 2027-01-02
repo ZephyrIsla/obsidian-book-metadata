@@ -103,7 +103,7 @@ def douban_isbn_url(isbn: str) -> str:
 # 检索词（从脚本版 clean_query 移植；M2b 的豆瓣搜索也会用）
 # ---------------------------------------------------------------------------
 _SERIES_WORDS = re.compile(r"教材|丛书|文库|系列|规划|全集|文集|读本|书系|套装|精选|合集|大系")
-_EXT = re.compile(r"\.(epub|pdf|mobi|azw3|txt|djvu)$", re.I)
+_EXT = re.compile(r"\.(epub|pdf|mobi|azw3|azw|cbz|cbr|txt|djvu)$", re.I)
 _TRAIL_GROUP = re.compile(r"\s*[（(\[【][^（）()\[\]【】]{0,40}[)）\]】]\s*$")
 _LEAD_GROUP = re.compile(r"^\s*[（(\[【][^（）()\[\]【】]{0,40}[)）\]】]\s*")
 

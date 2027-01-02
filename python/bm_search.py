@@ -95,7 +95,7 @@ def query_variants(book, stem: str) -> list[tuple[str, str]]:
 # ---------------------------------------------------------------------------
 _BAD_AU = re.compile(r"^(美|英|法|德|日|俄|意|加|澳|韩|中|台|港|译|著|编|等|作者|佚名)$")
 _JUNK_AU = re.compile(
-    r"(?i)scanner|scan|ocr|camera|z-?lib|1lib|library\)|\.(?:txt|pdf|epub|mobi|azw3)\b|"
+    r"(?i)scanner|scan|ocr|camera|z-?lib|1lib|library\)|\.(?:txt|pdf|epub|mobi|azw3|azw|cbz|cbr)\b|"
     r"^(?:author|admin|unknown|none|n/?a)$")
 _PUB_JUNK = re.compile(
     r"(?i)www|https?://|\.(?:com|net|org|sk)\b|huibooks|z-?lib|1lib|epub|掌上|书苑|書苑|"
@@ -149,7 +149,7 @@ def authors_from_name(stem: str, title: str = "") -> list[str]:
     """从文件名括号里捞作者（元数据作者是扫描仪名/单字国籍时的兜底）。"""
     out: list[str] = []
     n_title = norm_for_cmp(clean_query(title)) if title else ""
-    stem = re.sub(r"\.(?:epub|pdf|mobi|azw3|txt|djvu)$", "", stem or "", flags=re.I)
+    stem = re.sub(r"\.(?:epub|pdf|mobi|azw3|azw|cbz|cbr|txt|djvu)$", "", stem or "", flags=re.I)
     for piece in _leaf_pieces(stem):
         for tok in re.split(r"[、,，;；/／]|\s{2,}", piece):
             tok = re.sub(r"\s*[·・]\s*", "·", tok.strip())

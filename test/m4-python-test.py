@@ -271,6 +271,128 @@ def test_scope_filters(sandbox: Path):
     ok(res["summary"]["orphans"] == 0, "生成按范围：不做孤立卡片检查")
 
 
+def test_format_cleaning(sandbox: Path):
+    print("== 清洗：长【】阈值20 / [] 豁免 / 标题同源")
+    lib = sandbox / "lib"
+    lib.mkdir(parents=True, exist_ok=True)
+    cfg = make_cfg(sandbox, lib)
+    pats = bc.clean_patterns(cfg)
+
+    ok(bc.comic_title_from_stem("Hilda 01 Hilda and the Troll (2010) (Digital) (WuzzleScans)")
+       == ("Hilda 01 Hilda and the Troll", "2010"), "CBZ 文件名去 scene 尾巴并取年份")
+    ok(bc.comic_title_from_stem("Hilda Vol. 6 - Hilda and the Mountain King (2022) (digital-sd) (Janky)")
+       == ("Hilda Vol. 6 - Hilda and the Mountain King", "2022"), "CBZ 文件名带连字符也能去尾巴")
+    ok(bc.comic_title_from_stem("Paper Girls Compendium") == ("Paper Girls Compendium", ""), "CBZ 无年份尾巴原样保留")
+
+    def mk(title, authors=(), stem=None, fmt="EPUB"):
+        p = lib / (stem or (title + ".epub"))
+        return bc.Book(path=p, fmt=fmt, title=title, authors=list(authors))
+
+    long_t = ("十本书读懂阿加莎：精装纪念版【全球销量TOP10的侦探推理小说，销售记录全世界超过一亿册！"
+              "史上首次推出典藏精装版合集，悬疑女王阿加莎不朽神作】")
+    b = mk(long_t, ["[英]阿加莎·克里斯蒂"])
+    ok(bc.display_title(b, cfg, pats) == "十本书读懂阿加莎：精装纪念版",
+       "元数据长【】营销语 >20 直接删（含“典藏/合集”白名单词也不保）")
+    ok(bc.note_title(b, cfg, pats) == "十本书读懂阿加莎：精装纪念版", "文件名路线同一标题也清净")
+    for t, want in (("当代中国政府与政治【精排】", "当代中国政府与政治【精排】"),
+                    ("【精品汇】那不勒斯四部曲", "【精品汇】那不勒斯四部曲"),
+                    ("中国古代简史（第二版）【“九五”教育部重点教材】", "中国古代简史（第二版）【“九五”教育部重点教材】")):
+        ok(bc.display_title(mk(t), cfg, pats) == want, f"短【】保留：{want}")
+
+    t_series = "[Kiranmala and the Kingdom Beyond 02] • Game of Stars"
+    ok(bc.display_title(mk(t_series), cfg, pats) == t_series, "元数据标题长 [] 丛书前缀保留")
+    ok(bc.note_title(mk("Game of Stars", ["Sayantani DasGupta"],
+                        stem=t_series + " (DasGupta, Sayantani)— (z-library.sk, 1lib.sk)"), cfg, pats)
+       == t_series, "文件名路线长 [] 丛书前缀也保留（不再按 30 字删）")
+    t_orig = "时间的秩序 [= The Order of Time (2019)]"
+    ok(bc.display_title(mk(t_orig, ["卡洛·罗韦利"]), cfg, pats) == t_orig, "元数据标题 [] 原书名保留")
+    tk_stem = "杀死一只知更鸟 (2017) [= To Klill a Mockingbird (1960)] (Harper Lee) (Z-Library)"
+    ok("= To Klill a Mockingbird" in bc.note_title(mk("x", ["Harper Lee"], stem=tk_stem), cfg, pats),
+       "文件名路线 [] 原书名保留（不再按 30 字删）")
+
+    cbz_b = mk("Comic Title", stem="Whatever (2010) (Digital) (Scans).cbz", fmt="cbz")
+    ok(bc.note_title(cbz_b, cfg, pats) == "Comic Title", "CBZ 标题走 book.title，不吃文件名 scene 尾巴")
+
+    tpl = "---\ntitle: {{y.title}}\n---\n{{title}}\n"
+    out = bc.render_note(cfg, mk("测试书【这是一个非常非常长的营销语超过二十个字用来测试是否会被删掉】"), tpl, "", "测试书.epub")
+    ok(bc.fm_field(out, "title") == "测试书", "frontmatter {{y.title}} 清掉长【】营销")
+    ok(out.strip().splitlines()[-1] == "测试书", "正文 {{title}} 与 {{y.title}} 同源")
+
+    cut = mk("消失的另一半【这是一个很长的营销语超过二十个字用来测试是否会被删掉】", ["布里特·本"],
+             stem="消失的另一半【这是一个很长的营销语超过二十个字用来测试是否会被删掉】 (（美）布里特·本...")
+    ok(bc.fm_title_for(cut, cfg, pats) == "消失的另一半", "括号不配对的截断文件名标题不参与取更长")
+
+
+def test_cbz_formats(sandbox: Path):
+    print("== 格式：CBZ / CBR / AZW / MOBI")
+    import io
+    import zipfile
+    from PIL import Image
+
+    lib = sandbox / "lib"
+    lib.mkdir(parents=True, exist_ok=True)
+    cfg = make_cfg(sandbox, lib)
+    inc = eng.ENGINE_DEFAULTS["include_ext"]
+    ok(".azw" in inc and ".cbz" in inc and ".cbr" in inc, "默认 include_ext 含 azw / cbz / cbr")
+
+    def make_zip(path, n, comicinfo=None):
+        with zipfile.ZipFile(path, "w") as zf:
+            for i in range(n):
+                im = Image.new("RGB", (300, 450), ((30 * i) % 255, 60, 90))
+                buf = io.BytesIO()
+                im.save(buf, "JPEG")
+                zf.writestr(f"p{i + 1}.jpg", buf.getvalue())
+            if comicinfo:
+                zf.writestr("ComicInfo.xml", comicinfo.encode("utf-8"))
+
+    z1 = lib / "Whatever Name (2019) (Digital) (Group).cbz"
+    make_zip(z1, 3, '<?xml version="1.0"?><ComicInfo><Title>合成漫画</Title><Series>合成系列</Series>'
+                    '<Number>2</Number><Writer>甲, 乙</Writer><Publisher>某社</Publisher><Year>2021</Year>'
+                    '<Summary>这是一段测试用的漫画简介，够长。</Summary><Genre>奇幻, 冒险</Genre></ComicInfo>')
+    b = eng.parse_book(z1, cfg)
+    ok(b.fmt == "cbz" and b.title == "合成漫画" and b.authors == ["甲", "乙"] and b.publisher == "某社"
+       and b.year == "2021" and b.series == "合成系列 #2" and b.subjects == ["奇幻", "冒险"]
+       and b.pages == 3 and b.description and b.cover, "ComicInfo.xml 字段 + 3 页 + 封面")
+
+    z2 = lib / "Some Comic (2018) (Digital) (Scans).cbz"
+    make_zip(z2, 2)
+    b2 = eng.parse_book(z2, cfg)
+    ok(b2.title == "Some Comic" and b2.year == "2018" and b2.authors == [] and b2.pages == 2,
+       "无 ComicInfo：文件名去 scene 尾巴 + 年份 + 作者不从文件名猜")
+
+    z3 = lib / "Pages Only.cbr"
+    make_zip(z3, 2)
+    b3 = eng.parse_book(z3, cfg)
+    ok(b3.fmt == "cbr" and b3.pages == 2 and b3.cover, "ZIP 内容的 .cbr 也能读（按文件头识别）")
+
+    real = Path("F:/MINE/书/漫画 绘本")
+    rar_src = sorted(real.glob("Hilda 01*.cbz")) if real.is_dir() else []
+    if rar_src:
+        b4 = eng.parse_book(rar_src[0], cfg)
+        ok(b4.title == "Hilda 01 Hilda and the Troll" and b4.year == "2010" and b4.authors == []
+           and b4.pages == 30 and b4.cover, "真实 RAR 内容 .cbz：30 页 + 封面")
+        cbr = lib / rar_src[0].name.replace(".cbz", ".cbr")
+        shutil.copyfile(rar_src[0], cbr)
+        b5 = eng.parse_book(cbr, cfg)
+        ok(b5.fmt == "cbr" and b5.pages == 30 and b5.title == "Hilda 01 Hilda and the Troll", "真实 RAR 内容 .cbr")
+    else:
+        print("  SKIP 找不到真实 RAR 型 cbz（F:/MINE/书/漫画 绘本）")
+
+    mobi_dir = Path("D:/下载 照片/图片")
+    mobis = sorted(mobi_dir.glob("*.mobi")) if mobi_dir.is_dir() else []
+    if mobis:
+        b6 = eng.parse_book(mobis[0], cfg)
+        ok("【" in b6.title and bc.display_title(b6, cfg, bc.clean_patterns(cfg)) == "十本书读懂阿加莎：精装纪念版"
+           and b6.isbn == "9787513347020" and b6.cover,
+           "真实 MOBI：标题去长【】营销 + ISBN + 封面")
+        azw = lib / "test_azw_copy.azw"
+        shutil.copyfile(mobis[0], azw)
+        b7 = eng.parse_book(azw, cfg)
+        ok(b7.fmt == "azw" and b7.isbn == "9787513347020" and b7.cover, "azw 扩展名也能读（Calibre 按 MOBI 解析）")
+    else:
+        print("  SKIP 找不到真实 mobi（D:/下载 照片/图片）")
+
+
 def main():
     sandbox = Path(tempfile.mkdtemp(prefix="bm-m4-"))
     try:
@@ -278,6 +400,8 @@ def main():
         test_trust_audit(sandbox / "t2")
         test_generate_dir_mapping(sandbox / "t3")
         test_scope_filters(sandbox / "t4")
+        test_format_cleaning(sandbox / "t5")
+        test_cbz_formats(sandbox / "t6")
         print("\nAll %d checks passed." % passed)
     finally:
         shutil.rmtree(sandbox, ignore_errors=True)

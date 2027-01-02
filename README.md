@@ -2,7 +2,7 @@
 
 一个 Obsidian 桌面端插件：把本地电子书库变成书籍明细页（Detail 页）。通过 [Calibre](https://calibre-ebook.com/) 读元数据和封面，检查 / 补全 ISBN，联网补全资料，并输出带时间戳、可追溯的记录。
 
-> 当前进度：**M1 本地生成（离线）已完成**；**M2 ISBN 流程已完成**（M2a 体检与映射表 · 离线；M2b 豆瓣补搜 · 联网）；**M3 联网补全（按 ISBN 查豆瓣）已完成**；**M4 批量工作流与任务面板已完成**（流程三选一、目录映射四选一、定时自动导入、任务面板）。M0 工程化、双语界面、Calibre 运行时、Python 内核嵌入均已完成。后续里程碑见开发笔记。
+> 当前进度：**M1 本地生成（离线）已完成**；**M2 ISBN 流程已完成**（M2a 体检与映射表 · 离线；M2b 豆瓣补搜 · 联网）；**M3 联网补全（按 ISBN 查豆瓣）已完成**；**M4 批量工作流与任务面板已完成**（流程三选一、目录映射四选一、定时自动导入、任务面板）；**M5 更多格式已完成**（azw3 / mobi / azw / cbz / cbr）。M0 工程化、双语界面、Calibre 运行时、Python 内核嵌入均已完成。后续里程碑见开发笔记。
 > 英文版 README 之后再补。
 
 ## 现在能做什么
@@ -14,9 +14,9 @@
 - **调用封装**：`execFile('calibre-debug', ['-e', 内核, '--', ...])`，不走 shell；UTF-8、超时、非零退出、stderr 统一成错误；Python 用 JSON 行回传日志 / 进度 / 结果；支持中途停止。
 - **插件文件夹**：首次加载在库根目录创建 `<vault>/Book Metadata/`（`template.md`、`state.json`、`isbn_map.json`、`reports/`、`lists/`、`tables/`）；模板随插件释放且**永不覆盖**；设置里可整体移动该文件夹，模板与数据一起走。
 - **M1 本地生成（不联网）**：
-  - 扫描书库：多个总书库目录、支持库外绝对路径、递归开关、排除目录；支持 `.epub` / `.pdf` / `.azw3` / `.mobi`。
-  - 取字段：用 Calibre 读 title / authors / publisher / pubdate / languages / isbn / tags / series / comments 与封面（`cover_data`，Pillow 缩到宽 ≤1200、JPEG 质量 82）；PDF 用 `pdfinfo` 取页数、`pdftotext` 扫前几页抓 ISBN；Calibre 漏读的 EPUB ISBN / 日期用标准库读 OPF 兜底。
-  - 清洗管道（从脚本版迁移）：站点后缀、Calibre `--` 段、长括号 / 营销括号、作者括号、空括号 / 重复括号 / 尾部句点、冒号丢失补救；标题不可信 → 用文件名；作者缺失或「未知」→ 从文件名括号取；文件名里 `中文 = English` 的双语书名可在设置里选择保留或只留中文。
+  - 扫描书库：多个总书库目录、支持库外绝对路径、递归开关、排除目录；支持 `.epub` / `.pdf` / `.azw3` / `.mobi` / `.azw` / `.cbz` / `.cbr`。
+  - 取字段：用 Calibre 读 title / authors / publisher / pubdate / languages / isbn / tags / series / comments 与封面（`cover_data`，Pillow 缩到宽 ≤1200、JPEG 质量 82）；PDF 用 `pdfinfo` 取页数、`pdftotext` 扫前几页抓 ISBN；Calibre 漏读的 EPUB ISBN / 日期用标准库读 OPF 兜底。azw3 / mobi / azw 同样走 Calibre 元数据与封面（azw 按 MOBI 读）；CBZ / CBR 另走漫画分支：按文件头识别 ZIP / RAR（不依赖后缀，`.cbz` 实为 RAR 也能读），封面仍由 Calibre 抽取，页数 = 压缩包内图片数（ZIP 用 `zipfile`、RAR 用 Calibre 自带 `unrar` 数），有根目录 `ComicInfo.xml` 时读取 Title / Series / Number / Writer（缺则 Penciller / Artist）/ Publisher / Year / Summary / Genre，没有就用清洗后的文件名（去掉末尾 `(年份) (Digital) (Scans)` 这类发布尾巴，年份回填 `year`）；CBZ / CBR 作者默认只认 ComicInfo，不从文件名猜。
+  - 清洗管道（从脚本版迁移）：站点后缀、Calibre `--` 段、长括号 / 营销括号、作者括号、空括号 / 重复括号 / 尾部句点、冒号丢失补救；标题不可信 → 用文件名；作者缺失或「未知」→ 从文件名括号取（CBZ / CBR 除外）；文件名里 `中文 = English` 的双语书名可在设置里选择保留或只留中文。括号规则：`【】` 超过 20 字（`max_bracket_len`）直接按营销语删掉（先于白名单，长营销不会被「典藏 / 合集」等词救回来），不超过 20 字按白名单保留；`[]` 是结构信息（原书名 / 副标题 / 丛书前缀 / 国籍 / 译者等），不按长度删；`()` / `（）` 沿用 30 字阈值 + 营销词 + 白名单。元数据标题与文件名标题走同一套括号规则；`{{y.title}}` 默认取「文件名清洗标题」与「元数据清洗标题」中更长者，括号不配对（文件名截断）的候选不参与；正文 `{{title}}` 与 `{{y.title}}` 同源。
   - 封面：写到封面目录（默认 `<插件文件夹>/book_covers`），正文 `![[路径|宽x高]]` 按最长边 480 等比，frontmatter `cover: "[[路径]]"` 只放路径、不带尺寸。
   - 模板：完全跟随用户模板，不写死字段（`{{y.x}}` 前言占位符 + `{{x}}` 正文占位符，支持 `{{y.x}}` / `{ y.x }` 写法与嵌套映射自动摊平）；重写时 `preserve_fields`（默认 `book_begin / book_end`）原样保留、空字段回填旧值、正文里手写内容保留且不重复追加；旧名与新名不同则自动改名。字段说明见下文「模板字段」。
   - Koodo Reader 联动（只读，设置里填数据目录后生效）：`bookshelves`（书架）、`status`（`unread` / `reading` / `finished`）、`reading_progress`（0–100）、`koodo`（`koodo-reader://open-book?bookKey=…`）。不填目录或没匹配上时这几个占位符输出为空；**不会静默扫描**，只在点「自动检测」时检查常见位置。
@@ -119,7 +119,7 @@ npm run smoke      # 用构建出的 main.js 跑冒烟测试
 | --- | --- | --- | --- |
 | `book` | 链接 / 路径 | `{{y.book}}` | 原书文件：书在库内给 `[[相对路径]]` 双链（可直接点开），库外给绝对路径（`F:/…/xxx.epub`） |
 | `koodo` | 文本 | `{{y.koodo}}` | Koodo 跳转链接 `koodo-reader://open-book?bookKey=…` |
-| `title` | 文本 | `{{y.title}}` | 书名（清洗后；默认取文件名派生的标题） |
+| `title` | 文本 | `{{y.title}}` | 书名（清洗后；默认取文件名清洗标题与元数据清洗标题中更长者；正文 `{{title}}` 同源） |
 | `original_title` | 文本 | `{{y.original_title}}` | 原作名 |
 | `authors` | 列表 | `{{y.authors}}` | 作者 |
 | `translators` | 列表 | `{{y.translators}}` | 译者 |
@@ -134,7 +134,8 @@ npm run smoke      # 用构建出的 main.js 跑冒烟测试
 | `publisher` | 文本 | `{{y.publisher}}` | 出版社 |
 | `year` | 数字 | `{{y.year}}` | 出版年 |
 | `language` | 文本 | `{{y.language}}` | 语言 |
-| `format` | 文本 | `{{y.format}}` | 文件格式（`epub` / `pdf` / …） |
+| `format` | 文本 | `{{y.format}}` | 文件格式（`epub` / `pdf` / `azw3` / `mobi` / `azw` / `cbz` / `cbr`） |
+| `pages` | 数字 | `{{y.pages}}` | 页数（PDF 用 `pdfinfo`；CBZ / CBR 数压缩包里的图片数，含封面 / 扫描组徽标等图片文件） |
 | `isbn` | 文本 | `{{y.isbn}}` | ISBN |
 | `cover` | 链接 | `{{y.cover}}` | 封面路径（只放 `[[路径]]`，不带尺寸） |
 

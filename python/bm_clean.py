@@ -358,9 +358,29 @@ def repair_yaml_block(block: str) -> str:
 # ---------------------------------------------------------------------------
 def _clean_stem(stem: str) -> str:
     """只清明显的噪声后缀，不动机点/连字符，避免把 “Book v2.1” 弄成 “Book v2 1”。"""
-    s = re.sub(r"[（(【\[]\s*(扫描版|影印版|清晰版|完整版|epub|pdf|mobi|azw3)\s*[)）】\]]", " ", stem, flags=re.I)
+    s = re.sub(r"[（(【\[]\s*(扫描版|影印版|清晰版|完整版|epub|pdf|mobi|azw3|azw|cbz|cbr)\s*[)）】\]]", " ", stem, flags=re.I)
     s = s.replace("_", " ")
     return re.sub(r"\s{2,}", " ", s).strip(" -") or stem
+
+
+_CBZ_YEAR_TAIL = re.compile(
+    r"\s*[（(\[【]\s*((?:19|20)\d{2})\s*[)）\]】](?:\s*[（(\[【][^（）()\[\]【】]*[)）\]】])*\s*$")
+
+
+def comic_title_from_stem(stem: str) -> tuple[str, str]:
+    """漫画（CBZ）文件名清洗：去掉末尾 “(年份) + 成串括号标签” 的发布/扫描尾巴，并取出年份。
+
+    例：``Hilda 01 ... (2010) (Digital) (WuzzleScans)`` → ``("Hilda 01 ...", "2010")``。
+    没有年份尾巴的（如 ``Paper Girls Compendium``）原样返回，年份为空。
+    """
+    s = (stem or "").strip()
+    m = _CBZ_YEAR_TAIL.search(s)
+    if not m:
+        return s, ""
+    head = s[:m.start()].strip(" -_—–·:：,，")
+    if not head:
+        return s, ""
+    return head, m.group(1)
 
 
 _SITE_ANY = re.compile(
@@ -480,8 +500,18 @@ def clean_author(name: str) -> str:
     return joined
 
 
-def drop_marketing_parens(text: str, book: "Book", cfg: dict, foreign: bool | None = None) -> str:
-    """按括号内容判断：营销/作者/空括号删掉，白名单与版次保留。"""
+def drop_marketing_parens(text: str, book: "Book", cfg: dict, foreign: bool | None = None,
+                          drop_authors: bool = True) -> str:
+    """按括号内容判断：营销/作者/空括号删掉，白名单与版次保留。
+
+    规则：
+    * 【】 超过 max_bracket_len 直接删（先于白名单，长营销语不能被“典藏/合集”等词救回来）；
+      不超过阈值时按白名单保留。
+    * [] 是结构信息（原书名 / 副标题 / 丛书前缀 / 国籍 / 译者等），不按长度删。
+    * ()/（） 沿用 max_paren_len + 白名单。
+    * drop_authors=False 时不按作者名删括号（元数据标题路线用：作者括号交给
+      display_title 原有的“末尾 (作者)”逻辑，不扩大改动范围）。
+    """
     c = cfg.get("clean") or {}
     maxp = int(c.get("max_paren_len", 30))
     maxb = int(c.get("max_bracket_len", 20))
@@ -498,18 +528,43 @@ def drop_marketing_parens(text: str, book: "Book", cfg: dict, foreign: bool | No
         inner = _inner(seg)
         if not inner:
             continue
-        if any(k in inner for k in keep):
+        opener = seg[0]
+        if drop_authors and _is_author_group(inner, book):
+            continue
+        if opener == "【":
+            if len(inner) > maxb:
+                continue
+            if any(k in inner for k in keep):
+                out.append(seg)
+                continue
+        elif opener == "[":
             out.append(seg)
             continue
-        opener = seg[0]
-        if _is_author_group(inner, book):
-            continue
-        if len(inner) > (maxb if opener == "【" else maxp):
-            continue
+        else:
+            if any(k in inner for k in keep):
+                out.append(seg)
+                continue
+            if len(inner) > maxp:
+                continue
         if drop_foreign and seen_cjk and opener in "(（" and not re.search(r"[\u4e00-\u9fff]", inner):
             continue
         out.append(seg)
     return "".join(out)
+
+
+def _brackets_balanced(text: str) -> bool:
+    """括号是否成对（截断的文件名常留下没闭合的括号，如 `…(（美）布里特·本`）。"""
+    pairs = {"(": ")", "（": "）", "【": "】", "[": "]"}
+    closers = {v: k for k, v in pairs.items()}
+    stack: list[str] = []
+    for ch in text or "":
+        if ch in pairs:
+            stack.append(pairs[ch])
+        elif ch in closers:
+            if not stack or stack[-1] != ch:
+                return False
+            stack.pop()
+    return not stack
 
 
 def tidy_name(name: str) -> str:
@@ -572,7 +627,7 @@ def note_title(book: "Book", cfg: dict, pats: list) -> str:
     """笔记文件名用的标题：取源文件名，去掉营销与作者括号。"""
     c = cfg.get("clean") or {}
     name = ""
-    if c.get("title_from_filename", True):
+    if c.get("title_from_filename", True) and (book.fmt or "").lower() not in ("cbz", "cbr"):
         name = clean_display_name(_clean_stem(book.path.stem), cfg, book)
     if not name or len(name) < 2:
         name = clean_display_name(display_title(book, cfg, pats), cfg, book)
@@ -587,12 +642,11 @@ def note_title(book: "Book", cfg: dict, pats: list) -> str:
 def fm_title_for(book: "Book", cfg: dict, pats: list) -> str:
     """frontmatter 的 title：清洗后的文件名标题 与 元数据标题 取更长的那个。"""
     c = cfg.get("clean") or {}
-    cands = []
-    if c.get("title_from_filename", True):
-        cands.append(note_title(book, cfg, pats))
+    fn = note_title(book, cfg, pats) if c.get("title_from_filename", True) else ""
     meta = tidy_name(strip_site_suffix(display_title(book, cfg, pats)))
-    if meta:
-        cands.append(meta)
+    if fn and meta and not _brackets_balanced(fn):
+        fn = ""                     # 残缺/截断的文件名标题不参与“取更长”
+    cands = [x for x in (fn, meta) if x]
     if not c.get("title_longest", True) and cands:
         return cands[0]
     best = max(cands, key=len) if cands else ""
@@ -616,8 +670,8 @@ def filename_title(book: "Book", cfg: dict, pats: list) -> str:
 
 
 _NOISE_GROUP = re.compile(
-    r"(?i)^(\d|全\d*册?|套装|合集|共\d*册|第.{1,3}[版辑册]|扫描|影印|清晰|完整|epub|pdf|mobi|azw3|"
-    r"z-library|1lib|z-lib|kindle|azw|unknown|untitled)")
+    r"(?i)^(\d|全\d*册?|套装|合集|共\d*册|第.{1,3}[版辑册]|扫描|影印|清晰|完整|epub|pdf|mobi|azw3|azw|cbz|cbr|"
+    r"z-library|1lib|z-lib|kindle|unknown|untitled)")
 
 
 def guess_author_from_name(stem: str) -> str:
@@ -660,6 +714,8 @@ def strip_blurb(title: str, max_len: int = 30) -> str:
 def display_title(book: "Book", cfg: dict, pats: list[re.Pattern]) -> str:
     c = cfg.get("clean") or {}
     title = apply_clean(book.title, pats) or book.path.stem
+    if c.get("strip_marketing", True) and c.get("strip_long_paren", True):
+        title = drop_marketing_parens(title, book, cfg, drop_authors=False)
     if c.get("strip_long_paren", True):
         title = strip_blurb(title, int(c.get("max_paren_len", 30)))
     title = _drop_bilingual(title, cfg)
@@ -834,7 +890,7 @@ def render_note(cfg: dict, book: "Book", tpl: str, cover_link: str, file_name: s
     }
     plain = {
         "book": bref,
-        "title": book.title,
+        "title": fm_title,
         "file_title": file_title,
         "author": clean_author(book.author) or "—",
         "authors": "、".join(clean_author(a) for a in book.authors) or "—",

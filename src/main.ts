@@ -391,7 +391,7 @@ export default class BookMetadataPlugin extends Plugin {
 			scope_value: extra?.scopeValue || '',
 			backup_before_overwrite: this.settings.backupBeforeOverwrite,
 			recursive: this.settings.recursive,
-			include_ext: ['.epub', '.pdf', '.azw3', '.mobi'],
+			include_ext: ['.epub', '.pdf', '.azw3', '.mobi', '.azw', '.cbz', '.cbr'],
 			exclude_dirs: this.settings.excludeDirs,
 			filename_template: this.settings.filenameTemplate || DEFAULT_FILENAME_TEMPLATE,
 			keep_bilingual_title: this.settings.keepBilingualTitle,
